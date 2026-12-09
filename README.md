@@ -1,7 +1,9 @@
 # gpu-pool
 
-Two bash scripts that make GPU work look the same in every project: `pool.sh`, a job queue, and `run.sh`, a
-container launcher for Apptainer/Singularity images on AMD and NVIDIA nodes.
+Three bash scripts that make GPU work look the same in every project: `pool.sh`, a job queue; `run.sh`, a
+container launcher for Apptainer/Singularity images on AMD and NVIDIA nodes; and `build.sh`, which builds those
+images. Each project keeps its own image recipes (`containers/*.def`) and settings (`containers/run.conf`); only
+the commands are shared.
 
 ## pool.sh: the job queue
 
@@ -15,7 +17,7 @@ is an atomic `mkdir`). Works with Slurm or without, on NVIDIA (`CUDA_VISIBLE_DEV
 
 ```bash
 git clone https://github.com/Erland366/gpu-pool ~/gpu-pool
-~/gpu-pool/install.sh path/to/project          # writes tools/pool.sh, tools/run.sh, tools/gpu-pool.version
+~/gpu-pool/install.sh path/to/project          # writes tools/{pool,run,build}.sh and tools/gpu-pool.version
 cd path/to/project && git add tools .gitignore && git commit -m "Add gpu-pool"
 ```
 
@@ -117,7 +119,24 @@ them all. A project wrapper such as `bin/<project>` usually just turns `SCRIPT A
 In a pool job, pass the runner's GPUs: `tools/run.sh --gpu $CUDA_VISIBLE_DEVICES ...` for a 1-GPU runner, or let a
 driver script spread work over `$CUDA_VISIBLE_DEVICES`.
 
+## build.sh: the image builder
+
+```bash
+tools/build.sh NAME...            # containers/NAME.def -> containers/NAME.sif, in the order given
+tools/build.sh --force NAME       # replace an existing image (refused otherwise)
+tools/build.sh --print NAME...    # show recipe, image and build command; build nothing
+```
+
+On every project the same steps: `--fakeroot` with temporary files in RAM (`/dev/shm`, else node-local `/tmp`;
+`--fakeroot` cannot use NFS for them), a `.partial` file renamed only when the build succeeds, then
+`NAME.sif.sha256` (what run.sh records), `NAME.sif.build.txt` (date, node, runtime, recipe and its SHA-256, build
+arguments, commit, dirty flag), the installed package list as `containers/NAME.frozen.txt` if the image holds one
+(`FROZEN_PATH`, default `/opt/locks/frozen.txt`; commit it), and a log in `logs/build_NAME_<time>.log`. The vendor
+suffixes of run.conf apply here too. A `pre_build` function in run.conf may point a name at another recipe (`DEF`),
+image (`SIF`) or package list (`FROZEN_PATH`) and add `BUILD_ARGS` such as `--build-arg CUDA_TAG=cu126`.
+
 ## Test
 
 `bash tests/selftest.sh` runs a real runner on a fake GPU list in a temporary folder (CPU only, about 80 s).
 `bash tests/run_selftest.sh` checks run.sh's commands with fake apptainer and nvidia-smi (a few seconds).
+`bash tests/build_selftest.sh` checks build.sh with a fake apptainer (a few seconds).

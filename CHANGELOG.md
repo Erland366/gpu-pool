@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.5.0 (2026-12-09)
+
+- `build.sh`: builds a project's images the same way everywhere (`--fakeroot`, temp in RAM, `.partial` then rename,
+  `.sha256`, build record, package list, log); refuses to replace an image without `--force`; `--print`;
+  `pre_build` in run.conf for project-specific recipes and build arguments. `tests/build_selftest.sh`; checked with
+  a real Apptainer 1.5.3 build on an MI210 node.
+- `install.sh` installs `build.sh` too and ignores `/containers/.build-cache/`.
+
 ## v1.4.1 (2026-12-09)
 
 - Docs: an ssh session into a node is not adopted into your Slurm job on every cluster (it was not on the
