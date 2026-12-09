@@ -66,15 +66,17 @@ check "run.conf: the NVIDIA image suffix" bash -c "[[ '$out' == *'$P/containers/
 SLURM_JOB_ID=5 RUN_VENDOR=amd FAKE_EXIT=4 "$R" --gpu 2 --log real img python a.py > out.txt 2>&1; code=$?
 check "a real run returns the command's exit code" test "$code" = 4
 check "its log has the header and the command's output" bash -c \
-  "head -1 logs/real.log | grep -q 'vendor=amd gpu=2 device=2 image=img image_sha256=[0-9a-f]\{64\} commit=$commit dirty=0 job=5' && grep -q '^CONTAINER exec' logs/real.log"
+  "head -1 logs/real_*.log | grep -q 'vendor=amd gpu=2 device=2 image=img image_sha256=[0-9a-f]\{64\} commit=$commit dirty=0 job=5' && grep -q '^CONTAINER exec' logs/real_*.log"
 check "the image's SHA-256 is cached next to it" bash -c "[[ -f containers/img.sif.sha256 ]] && sha256sum -c --quiet <(sed 's| | |' containers/img.sif.sha256 | sed 's|  |  containers/|')"
 check "pre_run's CLEANUP is removed after the run" bash -c "! ls -d logs/.extra.* > /dev/null 2>&1"
-check "an existing log is never overwritten" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --gpu 2 --log real img true 2>/dev/null"
+sleep 1; SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --gpu 2 --log real img true > /dev/null 2>err.txt
+check "a NAME used again gets its own time-stamped log; the first is kept" bash -c "[[ \$(ls logs/real_*.log | wc -l) == 2 ]]"
+check "the log's path is printed when the run starts" grep -q '^log: logs/real_[0-9T]*Z.log$' err.txt
 echo b >> a.txt
 SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --gpu 0 --log dirty img true > /dev/null 2>&1
 env -u SLURM_JOB_ID RUN_VENDOR=amd "$R" --gpu 0 --log nojob img true > /dev/null 2>&1
-check "the log says job=none outside an allocation" bash -c "head -1 logs/nojob.log | grep -q 'job=none'"
-check "uncommitted changes are recorded as dirty" bash -c "head -1 logs/dirty.log | grep -q 'dirty=1' && grep -q 'PROJ_GIT_DIRTY=1' logs/dirty.log"
+check "the log says job=none outside an allocation" bash -c "head -1 logs/nojob_*.log | grep -q 'job=none'"
+check "uncommitted changes are recorded as dirty" bash -c "head -1 logs/dirty_*.log | grep -q 'dirty=1' && grep -q 'PROJ_GIT_DIRTY=1' logs/dirty_*.log"
 check "a missing image is refused" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --print --gpu 0 --log t11 nope true 2>/dev/null"
 
 echo '[[ -n ${TEST_PWD:-} ]] && CONTAINER_PWD=$TEST_PWD' >> containers/run.conf
@@ -85,7 +87,7 @@ check "CONTAINER_PWD sets the starting folder inside the container" bash -c "[[ 
 git checkout -q a.txt
 SLURM_JOB_ID=7 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 "$R" --gpu 0 --log nvreal img true > /dev/null 2>&1
 check "NVIDIA: the log records the GPU's name, UUID and driver" bash -c \
-  "sed -n 2p logs/nvreal.log | grep -q '^# gpu_name=NVIDIA_A100-SXM4-40GB gpu_uuid=GPU-uuid-2 driver=570.195.03$'"
+  "sed -n 2p logs/nvreal_*.log | grep -q '^# gpu_name=NVIDIA_A100-SXM4-40GB gpu_uuid=GPU-uuid-2 driver=570.195.03$'"
 echo c >> a.txt
 check "--clean refuses uncommitted changes" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --clean --gpu 0 --log cl1 img true 2>/dev/null"
 git checkout -q a.txt
@@ -98,9 +100,9 @@ out=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --gpu 0 --log t14 img true)
 check "and leaves the AMD runtime alone" bash -c "[[ '$out' == 'apptainer exec '* ]]"
 mkdir -p "$work/copy/tools" && cp -r containers "$work/copy/" && cp "$R" "$work/copy/tools/run.sh"
 (cd "$work/copy" && SLURM_JOB_ID=5 RUN_VENDOR=amd RUN_GIT_COMMIT=abc123 RUN_GIT_DIRTY=0 tools/run.sh --gpu 0 --log copy img true > /dev/null 2>&1)
-check "a copy without .git runs, with the commit passed in" bash -c "head -1 '$work/copy/logs/copy.log' | grep -q 'commit=abc123 dirty=0'"
+check "a copy without .git runs, with the commit passed in" bash -c "head -1 $work/copy/logs/copy_*.log | grep -q 'commit=abc123 dirty=0'"
 check "a copy without .git and no commit given records unknown, and --clean refuses it" bash -c \
-  "cd '$work/copy' && SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --gpu 0 --log copy2 img true > /dev/null 2>&1 && head -1 logs/copy2.log | grep -q 'commit=unknown dirty=unknown' && ! SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --clean --gpu 0 --log copy3 img true 2>/dev/null"
+  "cd '$work/copy' && SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --gpu 0 --log copy2 img true > /dev/null 2>&1 && head -1 logs/copy2_*.log | grep -q 'commit=unknown dirty=unknown' && ! SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --clean --gpu 0 --log copy3 img true 2>/dev/null"
 
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

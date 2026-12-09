@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.0 (2026-12-09)
+
+- `run.sh` names every log `LOG_DIR/NAME_<UTC time>.log` and prints its path at the start, so a `--log` NAME
+  used again gets a new log instead of being refused. Projects that looked for `logs/NAME.log` must look for
+  `logs/NAME_*.log` too.
+
 ## v1.6.0 (2026-12-09)
 
 - `run.sh --clean`: refuse to run with uncommitted changes.

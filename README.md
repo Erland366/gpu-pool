@@ -106,7 +106,8 @@ Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDI
 - **Clean environment** (`--cleanenv`): only the GPU variable, the project's `ENV` list (default
   `HF_HUB_OFFLINE=1`) and the provenance variables reach the command.
 - **Runs right here**, on the node you are on (no srun). If `$SLURM_JOB_ID` is set, the log records it.
-- **A log that is never overwritten**, `logs/NAME.log`, whose first line records date, node, vendor, GPU and device,
+- **A log per run, never overwritten**: `logs/NAME_<UTC time>.log` (e.g. `logs/fox_20261209T171530Z.log`; the
+  path is printed when the run starts, so reusing a NAME is fine), whose first line records date, node, vendor, GPU and device,
   image and its SHA-256 (cached in `IMAGE.sif.sha256`, computed once), git commit, dirty flag and Slurm job.
   The commit and dirty flag also reach the command as `${GIT_ENV_PREFIX}_GIT_COMMIT` / `_GIT_DIRTY`.
 - **Private HOME and /tmp** per run if the project asks (default on NVIDIA, off on AMD).
