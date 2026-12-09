@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 (2026-12-09)
+
+- `run.sh`: the container launcher (Apptainer/Singularity, AMD and NVIDIA), with per-project settings in
+  `containers/run.conf`, Slurm job detection from the environment or the ssh session's cgroup, image SHA-256 on both
+  vendors, and a log that is never overwritten. `tests/run_selftest.sh`.
+- `install.sh` installs `pool.sh` and `run.sh` into `tools/` (`--dir` to change) with one `gpu-pool.version`,
+  replacing an older `pool.sh.version`.
+
 ## v1.1.0 (2026-12-09)
 
 - `pool.sh start GPU_LIST [POOL] [--node NODE] [--force]`: starts a detached runner (log name chosen for you),
