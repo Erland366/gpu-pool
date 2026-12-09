@@ -51,6 +51,33 @@ $P stop > /dev/null
 for _ in $(seq 1 40); do kill -0 $runner 2>/dev/null || break; sleep 1; done
 check "runner exits after stop" bash -c "! kill -0 $runner 2>/dev/null"
 check "requeue of a job that never ran is refused" bash -c "! $P requeue nosuch > /dev/null"
+check "a stopped runner removes its record" bash -c "! ls .pool/runners/*.runner > /dev/null 2>&1"
+
+# start / runners, with a fake rocm-smi on PATH: GPU 5 busy, the others idle
+mkdir -p fakebin
+cat > fakebin/rocm-smi <<'SMI'
+#!/bin/bash
+for i in 0 1 2 3 4 5 6 7; do u=0; [[ $i == 5 ]] && u=87
+  printf 'GPU[%s]\t\t: GPU use (%%): %s\n' $i $u; printf 'GPU[%s]\t\t: GPU Memory Allocated (VRAM%%): %s\n' $i $u; done
+SMI
+chmod +x fakebin/rocm-smi
+export PATH="$work/fakebin:$PATH"
+$P unstop > /dev/null
+check "start refuses while the stop file is present" bash -c "$P stop > /dev/null; ! $P start 7 > /dev/null; $P unstop > /dev/null"
+check "start brings up a registered runner" bash -c "HB_EVERY=1 $P start 6,7 | grep -q 'runner started on .* GPUs 6,7 pool main'"
+check "runners lists it" bash -c "$P runners | grep -q 'GPUs 6,7 '"
+check "start refuses a GPU a live runner holds" bash -c "$P start 7 | grep -q 'held by runner'"
+check "start refuses a busy GPU" bash -c "$P start 5 | grep -q 'GPU(s) 5 busy'"
+check "start --force skips the checks" bash -c "HB_EVERY=1 $P start 5 big --force | grep -q 'runner started'"
+check "runners filters by pool" bash -c "[[ \$($P runners big | grep -c GPUs) == 1 ]]"
+check "start --node with this host's name runs here" bash -c "HB_EVERY=1 $P start 3 --node $(hostname -s) | grep -q 'runner started on'"
+$P submit -g 2 viastart 'echo "$CUDA_VISIBLE_DEVICES" > out_viastart' > /dev/null
+for _ in $(seq 1 40); do [[ -f .pool/main.claims/viastart/exit ]] && break; sleep 1; done
+check "a started runner runs jobs on its GPUs" test "$(cat out_viastart 2>/dev/null)" = "6,7"
+$P stop > /dev/null; $P stop big > /dev/null
+for _ in $(seq 1 40); do ls .pool/runners/*.runner > /dev/null 2>&1 || break; sleep 1; done
+check "stop ends started runners and removes their records" bash -c "! ls .pool/runners/*.runner > /dev/null 2>&1"
+check "runners says none" bash -c "$P runners | grep -q 'no runners'"
 
 if (( fails )); then echo "$fails check(s) failed; runner log:"; cat runner.log; exit 1; fi
 echo "all checks passed"

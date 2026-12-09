@@ -35,11 +35,12 @@ HB_STALE=180              # seconds without a heartbeat after which a claimed jo
 ## Use it (from the project root)
 
 ```bash
-# 1. start runners on the node, one per GPU group (here 4 runners x 2 GPUs)
-for g in 0,1 2,3 4,5 6,7; do
-  ssh NODE "cd $PWD && mkdir -p .pool/runners && setsid -f bash tools/pool.sh run $g main \
-    >> .pool/runners/main_NODE_g${g/,/-}.log 2>&1 < /dev/null"
-done
+# 1. start runners, one per GPU group (here 2 runners x 4 GPUs); on the GPU node itself, or add --node NODE to
+#    start it there over ssh. start detaches the runner, picks its log name, and refuses GPUs another live runner
+#    holds or that rocm-smi / nvidia-smi shows busy (--force to override).
+bash tools/pool.sh start 0,1,2,3
+bash tools/pool.sh start 4,5,6,7 --node NODE
+bash tools/pool.sh runners         # live runners: node, pool, GPUs, pid, since
 
 # 2. submit jobs (each gets its runner's GPUs in CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES, the count in
 #    POOL_GPUS, its name in POOL_JOB)
@@ -68,8 +69,10 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 - **Dependencies:** `ok:NAME` waits for NAME to succeed (if it fails, the job is `blocked` until NAME is requeued
   and succeeds); `done:NAME` waits for NAME to finish either way; a path or glob waits for that file. A short smoke
   job with the real jobs on `ok:smoke` catches a typo in minutes instead of overnight.
-- **Start runners with ssh + setsid, not srun.** ssh into a node where you hold a Slurm job puts the runner inside
-  that job; a runner started under `srun` dies when that step ends. Runners also die when the allocation ends.
+- **Start runners with `pool.sh start`, not srun.** It detaches the runner with `setsid`; with `--node` it goes
+  through ssh, which puts the runner inside your Slurm job on that node. A runner started under `srun` dies when
+  that step ends, and every runner dies when the allocation ends. (`pool.sh run GPU_LIST` is the runner loop
+  itself, for starting by hand.)
 - **When an allocation ends**, its running jobs stay claimed with no exit code; `status` shows them `ORPHANED`
   once their heartbeat is older than `HB_STALE`. Start runners on a new allocation, then `requeue --dead NAME`
   (check the job copes with its half-written outputs). Stop runners with `pool.sh stop`, never `kill`.

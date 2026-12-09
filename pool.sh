@@ -13,7 +13,13 @@
 #                                        --force skips every check. The old log is kept as NAME.<time>.log
 #   pool.sh remove NAME [POOL]           drop a job that has not started
 #   pool.sh stop [POOL]                  runners exit after their current job (pool.sh unstop POOL to undo)
-#   pool.sh run GPU_LIST [POOL]          the runner loop; start it detached on the compute node:
+#   pool.sh start GPU_LIST [POOL] [--node NODE] [--force]
+#                                        start a runner on these GPUs, detached (setsid), log in
+#                                        .pool/runners/POOL_HOST_gLIST.log; with --node, over ssh on that node.
+#                                        Refuses GPUs held by a live runner, or busy in rocm-smi / nvidia-smi
+#                                        (--force skips both checks). Waits until the runner has registered.
+#   pool.sh runners [POOL]               live runners (node, pool, GPUs, pid, since); dead ones are flagged
+#   pool.sh run GPU_LIST [POOL]          the runner loop itself (start uses it); by hand, detached on the node:
 #       ssh NODE "cd /path/to/project && setsid -f bash tools/pool.sh run 0,1 main \
 #                 >> .pool/runners/main_NODE_g0-1.log 2>&1 < /dev/null"
 #     (ssh into a node where you hold a Slurm job lands inside that job. Don't start runners under srun: Slurm
@@ -31,6 +37,7 @@
 # Records: .pool/POOL.claims/NAME/{runner,alive,exit} (alive = heartbeat, touched every 30 s while the job
 # runs), .pool/POOL.ok/NAME on success, .pool/POOL.events (one line per
 # start/end), job output in $LOG_DIR/NAME.log. A claim is an atomic mkdir, safe across nodes on NFS.
+# Runners: .pool/runners/POOL__HOST__PID.runner (host pid pool GPUs since; heartbeat every 30 s, removed on exit).
 #
 # Optional project settings in .pool/config.sh (sourced by every command):
 #   SETUP="source env.sh"    run in the job's shell before COMMAND (its output goes to the job log)
@@ -63,6 +70,25 @@ deps() {
 }
 hb_age() {  # seconds since the claim's heartbeat; empty if it never had one
   [[ -f $1/alive ]] && echo $(( $(date +%s) - $(stat -c %Y "$1/alive") ))
+}
+runner_records() {  # [POOL] -> "file host pid pool gpus since age" per runner record
+  local f
+  for f in "$POOL_DIR"/runners/*.runner; do
+    [[ -f $f ]] || continue
+    read -r h p q g s < "$f"
+    [[ -z ${1:-} || $q == "$1" ]] || continue
+    echo "$f $h $p $q $g $s $(( $(date +%s) - $(stat -c %Y "$f") ))"
+  done
+}
+busy_gpus() {  # GPU_LIST -> prints those this node's rocm-smi / nvidia-smi shows in use (>5% use or memory)
+  local want=",$1,"
+  if command -v rocm-smi > /dev/null; then
+    rocm-smi --showuse --showmemuse 2>/dev/null | grep -E 'GPU use \(%\)|VRAM%' \
+      | sed -nE 's/^GPU\[([0-9]+)\].*: *([0-9]+)[^0-9]*$/\1 \2/p'
+  elif command -v nvidia-smi > /dev/null; then
+    nvidia-smi --query-gpu=index,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null \
+      | awk -F', *' '{print $1, $2; if ($4 > 0) print $1, int(100 * $3 / $4)}'
+  fi | awk -v want="$want" '$2 > 5 && index(want, "," $1 ",") {print $1}' | sort -un | paste -sd, -
 }
 state_of() {  # POOL NAME AFTER -> prints the job's state
   local c="$POOL_DIR/$1.claims/$2" age
@@ -146,10 +172,56 @@ remove)
   [[ -d $POOL_DIR/$pool.claims/$name ]] && { echo "$name has started; requeue or leave it"; exit 1; }
   awk -v n="$name" '$1 != n' "$POOL_DIR/$pool.txt" > "$POOL_DIR/$pool.txt.tmp" && mv "$POOL_DIR/$pool.txt.tmp" "$POOL_DIR/$pool.txt"
   echo "$(now) remove $name" >> "$POOL_DIR/$pool.events"; echo "removed $name"; exit 0 ;;
+start)
+  gpus="" pool=main node="" force=0
+  while (( $# )); do
+    case $1 in
+      --node) node=${2:?--node needs a host}; shift 2 ;;
+      --force) force=1; shift ;;
+      *) if [[ -z $gpus ]]; then gpus=$1; else pool=$1; fi; shift ;;
+    esac
+  done
+  [[ $gpus =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "error: GPU_LIST must be like 0 or 0,1,2,3"; exit 2; }
+  self=$(readlink -f "$0")
+  if [[ -n $node && $node != "$(hostname)" && $node != "$(hostname -s)" ]]; then
+    exec ssh -o BatchMode=yes "$node" "cd $(printf %q "$PWD") && bash $(printf %q "$self") start $gpus $pool $( (( force )) && echo --force)"
+  fi
+  host=$(hostname -s)
+  if (( ! force )); then
+    while read -r f h p q g s age; do
+      [[ $h == "$host" ]] && (( age <= HB_STALE )) || continue
+      for x in ${gpus//,/ }; do
+        [[ ,$g, == *,$x,* ]] && { echo "error: GPU $x is held by runner pid $p (pool $q, GPUs $g, since $s); --force to start anyway"; exit 1; }
+      done
+    done < <(runner_records)
+    busy=$(busy_gpus "$gpus")
+    [[ -z $busy ]] || { echo "error: GPU(s) $busy busy on $host (rocm-smi / nvidia-smi); --force to start anyway"; exit 1; }
+  fi
+  [[ -e $POOL_DIR/$pool.stop ]] && echo "note: stop file present for pool $pool; the runner would exit at once. Run: pool.sh unstop $pool" && exit 1
+  mkdir -p "$POOL_DIR/runners"; log="$POOL_DIR/runners/${pool}_${host}_g${gpus//,/-}.log"
+  setsid -f bash "$self" run "$gpus" "$pool" >> "$log" 2>&1 < /dev/null
+  for _ in $(seq 1 20); do
+    while read -r f h p q g s age; do
+      if [[ $h == "$host" && $q == "$pool" && $g == "$gpus" ]] && (( age <= 5 )); then
+        echo "runner started on $host GPUs $gpus pool $pool pid $p (log $log)"; exit 0
+      fi
+    done < <(runner_records "$pool")
+    sleep 0.5
+  done
+  echo "error: no runner registered within 10 s; see $log"; tail -5 "$log" 2>/dev/null; exit 1 ;;
+runners)
+  pool=${1:-} n=0
+  while read -r f h p q g s age; do
+    n=$((n + 1))
+    if (( age <= HB_STALE )); then printf "%-20s pool %-10s GPUs %-16s pid %-8s since %s\n" "$h" "$q" "$g" "$p" "$s"
+    else printf "%-20s pool %-10s GPUs %-16s pid %-8s DEAD? no heartbeat for %ss (record %s)\n" "$h" "$q" "$g" "$p" "$age" "$f"; fi
+  done < <(runner_records "$pool")
+  (( n )) || echo "no runners${pool:+ in pool $pool}"
+  exit 0 ;;
 stop)   pool=${1:-main}; touch "$POOL_DIR/$pool.stop"; echo "stop requested for pool $pool"; exit 0 ;;
 unstop) pool=${1:-main}; rm -f "$POOL_DIR/$pool.stop"; echo "stop file removed for pool $pool"; exit 0 ;;
 run) ;;
-*) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2 ;;
 esac
 
 # run: the runner loop, on the compute node
@@ -158,6 +230,11 @@ size=$(( $(echo "$gpus" | tr -cd ',' | wc -c) + 1 ))
 mkdir -p "$POOL_DIR/$pool.claims" "$POOL_DIR/$pool.ok" "$POOL_DIR/runners" "$LOG_DIR"; touch "$POOL_DIR/$pool.txt"
 ev() { echo "$(now) $*" | tee -a "$POOL_DIR/$pool.events"; }
 ev "runner start $(hostname) GPUs $gpus pid $$"
+rec="$POOL_DIR/runners/${pool}__$(hostname -s)__$$.runner"
+echo "$(hostname -s) $$ $pool $gpus $(now)" > "$rec"
+( while kill -0 $$ 2>/dev/null && [[ -f $rec ]]; do touch "$rec"; sleep "$HB_EVERY"; done ) &
+rhb=$!
+trap 'kill $rhb 2>/dev/null; rm -f "$rec"' EXIT
 while [[ ! -e $POOL_DIR/$pool.stop ]]; do
   claimed="" cmd=""
   while read -r name need after rest; do
