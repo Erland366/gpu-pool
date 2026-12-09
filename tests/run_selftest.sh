@@ -33,23 +33,15 @@ commit=$(git rev-parse HEAD)
 out=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --gpu 3 --log t1 img python a.py --x 1)
 check "AMD inside the job: direct, clean env, GPU, offline, provenance, pwd" test "$out" = \
   "apptainer exec --cleanenv --env HIP_VISIBLE_DEVICES=3 --env HF_HUB_OFFLINE=1 --env RUN_GIT_COMMIT=$commit --env RUN_GIT_DIRTY=0 --pwd $P $P/containers/img.sif python a.py --x 1 "
-echo "0::/system.slice/slurmstepd.scope/job_777/step_extern" > "$work/cg"
-out=$(env -u SLURM_JOB_ID RUN_VENDOR=amd RUN_CGROUP_FILE="$work/cg" "$R" --print --gpu 0 --log t2 img true)
-check "AMD from an adopted ssh session: srun step of the cgroup's job" bash -c "[[ '$out' == 'srun --jobid=777 --overlap -n1 apptainer exec'* ]]"
-check "AMD: a named job that disagrees with the cgroup is refused" bash -c \
-  "! env -u SLURM_JOB_ID RUN_VENDOR=amd RUN_CGROUP_FILE='$work/cg' RUN_JOBID=9 '$R' --print --gpu 0 --log t3 img true 2>/dev/null"
-out=$(env -u SLURM_JOB_ID RUN_VENDOR=amd RUN_CGROUP_FILE=/nonexistent RUN_JOBID=9 "$R" --print --gpu 0 --log t4 img true)
-check "AMD: a named job is used when the cgroup names none" bash -c "[[ '$out' == 'srun --jobid=9 '* ]]"
-check "AMD: no job anywhere is refused" bash -c \
-  "! env -u SLURM_JOB_ID -u RUN_JOBID RUN_VENDOR=amd RUN_CGROUP_FILE=/nonexistent '$R' --print --gpu 0 --log t5 img true 2>/dev/null"
-
+out=$(env -u SLURM_JOB_ID RUN_VENDOR=amd "$R" --print --gpu 0 --log t2 img true)
+check "outside any Slurm job it still runs right here (no srun)" bash -c "[[ '$out' == 'apptainer exec --cleanenv '* ]]"
 out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 "$R" --print --gpu 1 --log t6 img true)
 check "NVIDIA: --nv, private HOME and /tmp, GPU 1 of the allocation resolved to its UUID" bash -c \
   "[[ '$out' == 'apptainer exec --nv --cleanenv --no-mount tmp\\,cwd --home '* && '$out' == *'--env CUDA_VISIBLE_DEVICES=GPU-uuid-3 '* ]]"
 check "NVIDIA: a GPU outside the allocation is refused" bash -c \
   "! SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 '$R' --print --gpu 2 --log t7 img true 2>/dev/null"
-check "NVIDIA: outside a Slurm job is refused" bash -c \
-  "! env -u SLURM_JOB_ID RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=0 '$R' --print --gpu 0 --log t8 img true 2>/dev/null"
+check "NVIDIA: without CUDA_VISIBLE_DEVICES (no allocation's GPUs) is refused" bash -c \
+  "! env -u CUDA_VISIBLE_DEVICES RUN_VENDOR=nvidia '$R' --print --gpu 0 --log t8 img true 2>/dev/null"
 
 cat > containers/run.conf <<'EOF'
 IMAGE_SUFFIX_NVIDIA=-cuda
@@ -79,6 +71,8 @@ check "pre_run's CLEANUP is removed after the run" bash -c "! ls -d logs/.extra.
 check "an existing log is never overwritten" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --gpu 2 --log real img true 2>/dev/null"
 echo b >> a.txt
 SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --gpu 0 --log dirty img true > /dev/null 2>&1
+env -u SLURM_JOB_ID RUN_VENDOR=amd "$R" --gpu 0 --log nojob img true > /dev/null 2>&1
+check "the log says job=none outside an allocation" bash -c "head -1 logs/nojob.log | grep -q 'job=none'"
 check "uncommitted changes are recorded as dirty" bash -c "head -1 logs/dirty.log | grep -q 'dirty=1' && grep -q 'PROJ_GIT_DIRTY=1' logs/dirty.log"
 check "a missing image is refused" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --print --gpu 0 --log t11 nope true 2>/dev/null"
 

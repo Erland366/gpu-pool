@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.0 (2026-12-09)
+
+- `run.sh` no longer handles Slurm: it runs on the node it is called on, never through srun, and only records
+  `$SLURM_JOB_ID` in the log when set. Removed: `SLURM_MODE_AMD`, `SLURM_MODE_NVIDIA`, `JOBID_VAR`, `RUN_JOBID`
+  and the cgroup lookup (ssh sessions are not adopted into the job on every cluster). NVIDIA runs still need
+  `CUDA_VISIBLE_DEVICES` (the allocation's GPUs).
+
 ## v1.3.0 (2026-12-09)
 
 - `run.sh`: `CONTAINER_PWD` setting, the folder the command starts in inside the container (default: the

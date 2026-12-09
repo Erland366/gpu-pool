@@ -101,16 +101,14 @@ Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDI
   index. NVIDIA: `--nv`, N indexes the allocation's `CUDA_VISIBLE_DEVICES`, resolved to the GPU's UUID.
 - **Clean environment** (`--cleanenv`): only the GPU variable, the project's `ENV` list (default
   `HF_HUB_OFFLINE=1`) and the provenance variables reach the command.
-- **Slurm job found by itself.** Inside the allocation (`$SLURM_JOB_ID` set) it runs directly; otherwise as a step of
-  it (`srun --jobid=J --overlap`), J being the job this process belongs to: an ssh session into a node where you hold
-  a job is adopted into it, and `/proc/self/cgroup` names it. `RUN_JOBID` overrides; a mismatch is refused.
+- **Runs right here**, on the node you are on (no srun). If `$SLURM_JOB_ID` is set, the log records it.
 - **A log that is never overwritten**, `logs/NAME.log`, whose first line records date, node, vendor, GPU and device,
   image and its SHA-256 (cached in `IMAGE.sif.sha256`, computed once), git commit, dirty flag and Slurm job.
   The commit and dirty flag also reach the command as `${GIT_ENV_PREFIX}_GIT_COMMIT` / `_GIT_DIRTY`.
 - **Private HOME and /tmp** per run if the project asks (default on NVIDIA, off on AMD).
 
-Project settings go in `containers/run.conf` (bash, committed): image suffix per vendor, `--rocm` on or off, Slurm
-mode per vendor (`wrap`, `require`, `none`), private HOME and /tmp per vendor, `ENV`, `BINDS`, `EXTRA_FLAGS`, and a
+Project settings go in `containers/run.conf` (bash, committed): image suffix per vendor, `--rocm` on or off,
+private HOME and /tmp per vendor, the starting folder inside the container (`CONTAINER_PWD`), `ENV`, `BINDS`, `EXTRA_FLAGS`, and a
 `pre_run` function for anything else (a per-run cache folder, an image-specific path). `tools/run.sh --help` lists
 them all. A project wrapper such as `bin/<project>` usually just turns `SCRIPT ARGS` into
 `tools/run.sh --gpu N --log NAME IMAGE python SCRIPT ARGS`.
