@@ -60,6 +60,8 @@ out=$(RUN_VENDOR=nvidia "$B" --print one)
 check "RUNTIME_NVIDIA pins the build runtime on NVIDIA" bash -c "[[ '$out' == *'singularity build --fakeroot'* ]]"
 out=$(RUN_VENDOR=amd "$B" --print one)
 check "and AMD keeps apptainer" bash -c "[[ '$out' == *'apptainer build --fakeroot'* ]]"
+out=$(RUN_VENDOR=amd "$B" --print --image one)
+check "build.sh --image NAME works like the positional NAME" bash -c "[[ '$out' == *'one: containers/one.def -> containers/one.sif'* ]]"
 check "a missing recipe is refused" bash -c "! '$B' nope > /dev/null 2>&1"
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

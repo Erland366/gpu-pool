@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.0 (2026-12-09)
+
+- **Runners are shared by default**: `pool.sh start --gpus LIST` runs jobs side by side, each on exactly its
+  `--gpus` count of free GPUs. `--whole` gives the earlier behaviour (one job at a time, all the runner's GPUs).
+  Runners already running keep their mode until restarted. A job submitted with fewer GPUs than it spreads over now
+  gets only what it asked for: check `--gpus` (default 1) on jobs that use several GPUs.
+- Named options everywhere, older forms still accepted: `pool.sh submit --name --gpus --after --pool -- 'CMD'`,
+  `pool.sh start --gpus LIST`, `--pool NAME` for every pool.sh command, `run.sh --image IMAGE -- COMMAND`,
+  `build.sh --image NAME`.
+
 ## v1.9.0 (2026-12-09)
 
 - `run.sh` on NVIDIA refuses a faulty GPU before starting: every `nvidia-smi` call has a time limit

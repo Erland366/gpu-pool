@@ -42,22 +42,19 @@ HB_STALE=180              # seconds without a heartbeat after which a claimed jo
 ## Use it (from the project root)
 
 ```bash
-# 1. start runners, one per GPU group (here 2 runners x 4 GPUs); on the GPU node itself, or add --node NODE to
-#    start it there over ssh. start detaches the runner, picks its log name, and refuses GPUs another live runner
-#    holds or that rocm-smi / nvidia-smi shows busy (--force to override).
-bash tools/pool.sh start 0,1,2,3
-bash tools/pool.sh start 4,5,6,7 --node NODE
-bash tools/pool.sh runners         # live runners: node, pool, GPUs, whole/shared, pid, since
+# 1. start a runner that owns some GPUs (on the GPU node itself, or add --node NODE to start it there over ssh).
+#    It is SHARED: jobs run side by side, each on exactly the GPUs it asked for. start detaches the runner, picks
+#    its log name, and refuses GPUs another live runner holds or that rocm-smi / nvidia-smi shows busy.
+bash tools/pool.sh start --gpus 0,1,2,3
+bash tools/pool.sh runners         # live runners: node, pool, GPUs, shared/whole, pid, since
 
-# or one runner that shares its GPUs: each job gets exactly the GPUs it asks for (-g), jobs run side by side
-bash tools/pool.sh start 0,1,2,3 --share
-
-# 2. submit jobs (each gets its runner's GPUs in CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES, the count in
-#    POOL_GPUS, its name in POOL_JOB)
-bash tools/pool.sh submit -g 2 smoke   'python train.py --lr 1e-5 --max-steps 5'
-bash tools/pool.sh submit -g 2 -a ok:smoke lr1e-5 'python train.py --lr 1e-5'
-bash tools/pool.sh submit -g 2 -a ok:smoke lr2e-5 'python train.py --lr 2e-5'
-bash tools/pool.sh submit -a ok:lr1e-5,ok:lr2e-5 plot 'python plot.py'
+# 2. submit jobs. --gpus N = HOW MANY GPUs THE JOB GETS (default 1). The job finds them in $CUDA_VISIBLE_DEVICES
+#    (= $HIP_VISIBLE_DEVICES); never write GPU numbers into the command. A job that spreads over several GPUs
+#    must ask for all of them.
+bash tools/pool.sh submit --name smoke  --gpus 1 -- 'python train.py --lr 1e-5 --max-steps 5'
+bash tools/pool.sh submit --name lr1e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 1e-5'
+bash tools/pool.sh submit --name lr2e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 2e-5'
+bash tools/pool.sh submit --name plot   --gpus 0 --after ok:lr1e-5,ok:lr2e-5 -- 'python plot.py'
 
 # 3. check
 bash tools/pool.sh status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
@@ -69,10 +66,12 @@ cat .pool/main.events              # every start and end with its node and GPUs
 bash tools/pool.sh requeue lr2e-5          # run a finished or failed job again (old log kept)
 bash tools/pool.sh requeue --dead lr2e-5   # free a job left ORPHANED when its allocation ended
 bash tools/pool.sh remove plot             # drop a job that has not started
-bash tools/pool.sh stop                    # runners exit after their current job; `unstop` to undo
+bash tools/pool.sh stop                    # runners take no new job and exit once their jobs end; `unstop` to undo
 ```
 
-`bash tools/pool.sh` with no arguments prints the full reference.
+Every command takes `--pool NAME` to use another queue (default `main`), e.g. a separate queue for big jobs.
+`bash tools/pool.sh` with no arguments prints the full reference. Older forms still work: `start 0,1,2,3 [POOL]`,
+`submit -g 2 -a ok:smoke [-p POOL] NAME 'COMMAND'`, `status POOL`.
 
 ## Things to know
 
@@ -87,12 +86,11 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 - **When an allocation ends**, its running jobs stay claimed with no exit code; `status` shows them `ORPHANED`
   once their heartbeat is older than `HB_STALE`. Start runners on a new allocation, then `requeue --dead NAME`
   (check the job copes with its half-written outputs). Stop runners with `pool.sh stop`, never `kill`.
-- **Whole or shared runners.** A runner started without `--share` runs one job at a time and gives it all its GPUs,
-  so a 4-GPU runner also runs a 1-GPU job on all four. With `--share` it hands each job exactly its `-g` count of
+- **Shared runners (the default) and whole runners.** A shared runner hands each job exactly its `--gpus` count of
   free GPUs and runs jobs side by side; a finished job's GPUs go back to the free set, and no GPU is ever given to
   two jobs. It starts the first queued job that fits the free GPUs, so smaller jobs may start before a larger one
-  still waiting for enough GPUs; to keep a large job from waiting long, give it its own pool. Either way a job
-  never names GPU numbers: it uses `$CUDA_VISIBLE_DEVICES` / `$HIP_VISIBLE_DEVICES`.
+  still waiting for enough GPUs; give a large job its own `--pool` if it must not wait. `start ... --whole` gives the
+  older behaviour: one job at a time, holding all the runner's GPUs (e.g. for timing runs that need the node quiet).
 - **Commands are one line.** Put longer work in a script and submit `bash jobs/my_run.sh`.
 - **Moving to another node** on the same filesystem: start runners there; the queue carries over.
 - **Shared accounts:** keep the pool inside your own project folder, and check `nvidia-smi` / `rocm-smi` before
@@ -101,12 +99,13 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 ## run.sh: the container launcher
 
 ```bash
-tools/run.sh --gpu N --log NAME IMAGE COMMAND [ARGS...]
-tools/run.sh --print --gpu N --log NAME IMAGE COMMAND...   # show the container command, run nothing
+tools/run.sh --gpu N --log NAME --image IMAGE -- COMMAND [ARGS...]
+tools/run.sh --print ...                                   # show the container command, run nothing
 tools/run.sh --clean ...                                   # refuse to run with uncommitted changes
 ```
 
-Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDIA nodes:
+Runs COMMAND in `containers/IMAGE.sif` (one of the project's own images) on one GPU, the same way on AMD and
+NVIDIA nodes. The older form without `--image`/`--` (`run.sh --gpu N --log NAME IMAGE COMMAND`) still works.
 
 - **Vendor** detected (`/dev/kfd` = AMD, `nvidia-smi` = NVIDIA). AMD: `HIP_VISIBLE_DEVICES=N`, N the node's GPU
   index. NVIDIA: `--nv`, N indexes the allocation's `CUDA_VISIBLE_DEVICES`, resolved to the GPU's UUID.
@@ -135,17 +134,18 @@ Project settings go in `containers/run.conf` (bash, committed): image suffix per
 private HOME and /tmp per vendor, the starting folder inside the container (`CONTAINER_PWD`), `ENV`, `BINDS`, `EXTRA_FLAGS`, and a
 `pre_run` function for anything else (a per-run cache folder, an image-specific path). `tools/run.sh --help` lists
 them all. A project wrapper such as `bin/<project>` usually just turns `SCRIPT ARGS` into
-`tools/run.sh --gpu N --log NAME IMAGE python SCRIPT ARGS`.
+`tools/run.sh --gpu N --log NAME --image IMAGE -- python SCRIPT ARGS`.
 
-In a pool job, pass the runner's GPUs: `tools/run.sh --gpu $CUDA_VISIBLE_DEVICES ...` for a 1-GPU runner, or let a
-driver script spread work over `$CUDA_VISIBLE_DEVICES`.
+In a pool job, use the GPUs the job was given: a `--gpus 1` job runs `tools/run.sh --gpu $CUDA_VISIBLE_DEVICES ...`;
+a job with more GPUs hands `$CUDA_VISIBLE_DEVICES` to something that spreads work over them (one run.sh call per
+GPU). run.sh itself runs one command on one GPU.
 
 ## build.sh: the image builder
 
 ```bash
-tools/build.sh NAME...            # containers/NAME.def -> containers/NAME.sif, in the order given
-tools/build.sh --force NAME       # replace an existing image (refused otherwise)
-tools/build.sh --print NAME...    # show recipe, image and build command; build nothing
+tools/build.sh --image NAME [--image NAME2 ...]   # containers/NAME.def -> containers/NAME.sif, in the order given
+tools/build.sh --force --image NAME               # replace an existing image (refused otherwise)
+tools/build.sh --print --image NAME               # show recipe, image and build command; build nothing
 ```
 
 On every project the same steps: `--fakeroot` with temporary files in RAM (`/dev/shm`, else node-local `/tmp`;

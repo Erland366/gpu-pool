@@ -116,5 +116,12 @@ out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=0 FAKE_HANG=1 RUN_SM
 check "NVIDIA: a hanging nvidia-smi fails fast with a clear message" bash -c \
   "[[ '$out' == *'nvidia-smi did not answer within 2 s'* && \$(( \$(date +%s) - $start )) -lt 10 ]]"
 
+a1=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --gpu 1 --log k1 img python x.py --y 2)
+a2=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --gpu 1 --log k1 --image img -- python x.py --y 2)
+a3=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --image img --gpu 1 --log k1 python x.py --y 2)
+mask() { sed -E 's/EXTRA_DIR=[^ ]*/EXTRA_DIR=X/' <<< "$1"; }
+a1=$(mask "$a1") a2=$(mask "$a2") a3=$(mask "$a3")
+check "--image NAME -- COMMAND gives the same run as the older positional form" bash -c "[[ -n '$a1' && '$a1' == '$a2' && '$a1' == '$a3' ]]"
+
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

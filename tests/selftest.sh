@@ -108,5 +108,27 @@ $P stop sh > /dev/null
 for _ in $(seq 1 30); do kill -0 $shr 2>/dev/null || break; sleep 1; done
 check "the shared runner exits after stop and removes its record" bash -c "! kill -0 $shr 2>/dev/null && ! ls .pool/runners/sh__* > /dev/null 2>&1"
 
+# named options, shared by default, --whole
+$P unstop --pool kw > /dev/null
+$P submit --pool kw --name k1 --gpus 1 -- 'echo "$CUDA_VISIBLE_DEVICES" > kw_k1' > /dev/null
+$P submit --pool kw --name k2 --gpus 1 --after ok:k1 -- 'echo "$CUDA_VISIBLE_DEVICES" > kw_k2' > /dev/null
+check "submit with --name --gpus --after --pool, and status --pool" bash -c \
+  "$P status --pool kw | grep -q '^k1 .*queued' && $P status --pool kw | grep -q '^k2 .*waiting for ok:k1'"
+HB_EVERY=1 $P start --gpus 2,3 --pool kw > /dev/null
+check "a runner started without flags is shared" bash -c "$P runners --pool kw | grep -q 'GPUs 2,3 *shared'"
+for _ in $(seq 1 60); do [[ -f .pool/kw.claims/k2/exit ]] && break; sleep 1; done
+check "a 1-GPU job on a shared runner gets exactly one GPU" bash -c "[[ \$(cat kw_k1) =~ ^[23]$ && \$(cat kw_k2) =~ ^[23]$ ]]"
+$P stop --pool kw > /dev/null
+for _ in $(seq 1 30); do $P runners --pool kw | grep -q 'no runners' && break; sleep 1; done
+$P unstop --pool kw > /dev/null
+$P submit --pool kw --name k3 --gpus 1 -- 'echo "$CUDA_VISIBLE_DEVICES $POOL_GPUS" > kw_k3' > /dev/null
+HB_EVERY=1 $P start --gpus 2,3 --pool kw --whole > /dev/null
+check "--whole runners say so" bash -c "$P runners --pool kw | grep -q 'GPUs 2,3 *whole'"
+for _ in $(seq 1 60); do [[ -f .pool/kw.claims/k3/exit ]] && break; sleep 1; done
+check "a --whole runner gives a 1-GPU job all its GPUs" bash -c "[[ \$(cat kw_k3) == '2,3 2' ]]"
+$P stop --pool kw > /dev/null
+for _ in $(seq 1 30); do $P runners --pool kw | grep -q 'no runners' && break; sleep 1; done
+check "and stops on stop --pool" bash -c "$P runners --pool kw | grep -q 'no runners'"
+
 if (( fails )); then echo "$fails check(s) failed; runner log:"; cat runner.log; exit 1; fi
 echo "all checks passed"
