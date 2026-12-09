@@ -79,5 +79,34 @@ for _ in $(seq 1 40); do ls .pool/runners/*.runner > /dev/null 2>&1 || break; sl
 check "stop ends started runners and removes their records" bash -c "! ls .pool/runners/*.runner > /dev/null 2>&1"
 check "runners says none" bash -c "$P runners | grep -q 'no runners'"
 
+# --share: one runner on GPUs 0,1,2 hands each job exactly its GPU count, side by side
+J='echo "$CUDA_VISIBLE_DEVICES $POOL_GPUS" > sh_$POOL_JOB; date +%s.%N > sh_$POOL_JOB.start; sleep SECS; date +%s.%N > sh_$POOL_JOB.end'
+$P submit -p sh -g 1 s1 "${J/SECS/6}" > /dev/null
+$P submit -p sh -g 1 s2 "${J/SECS/6}" > /dev/null
+$P submit -p sh -g 2 s3 "${J/SECS/1}" > /dev/null
+$P submit -p sh -g 1 s4 "${J/SECS/4}" > /dev/null
+$P submit -p sh -g 4 s5 'true' > /dev/null
+HB_EVERY=1 $P run 0,1,2 sh --share > sh_runner.log 2>&1 &
+shr=$!
+sleep 2
+check "runners shows the shared runner" bash -c "$P runners sh | grep -q 'GPUs 0,1,2 *shared'"
+for _ in $(seq 1 60); do [[ -f .pool/sh.claims/s3/exit ]] && break; sleep 1; done
+g1=$(cut -d' ' -f1 sh_s1 2>/dev/null) g2=$(cut -d' ' -f1 sh_s2 2>/dev/null) g4=$(cut -d' ' -f1 sh_s4 2>/dev/null)
+check "three 1-GPU jobs got one GPU each, all different" bash -c \
+  "[[ -n '$g1' && -n '$g2' && -n '$g4' ]] && [[ \$(printf '%s\n' $g1 $g2 $g4 | sort -u | wc -l) == 3 ]] && [[ '$(cut -d' ' -f2 sh_s1)' == 1 ]]"
+check "they ran side by side" python3 -c "
+r=lambda f: float(open(f).read())
+assert r('sh_s2.start') < r('sh_s1.end') and r('sh_s4.start') < r('sh_s1.end') and r('sh_s4.start') < r('sh_s2.end')"
+check "the 2-GPU job got two GPUs, only once two were free" python3 -c "
+r=lambda f: float(open(f).read())
+g, n = open('sh_s3').read().split()
+assert n == '2' and len(g.split(',')) == 2 and len(set(g.split(','))) == 2
+assert r('sh_s3.start') >= min(r('sh_s1.end'), r('sh_s2.end'), r('sh_s4.end'))"
+check "a job needing more GPUs than the runner has stays queued" bash -c "[[ \$($P status sh | awk '\$1 == \"s5\" {print \$3}') == queued ]]"
+check "every finished job has its exit and ok records" bash -c "for j in s1 s2 s3 s4; do [[ \$(cat .pool/sh.claims/\$j/exit) == 0 && -f .pool/sh.ok/\$j ]] || exit 1; done"
+$P stop sh > /dev/null
+for _ in $(seq 1 30); do kill -0 $shr 2>/dev/null || break; sleep 1; done
+check "the shared runner exits after stop and removes its record" bash -c "! kill -0 $shr 2>/dev/null && ! ls .pool/runners/sh__* > /dev/null 2>&1"
+
 if (( fails )); then echo "$fails check(s) failed; runner log:"; cat runner.log; exit 1; fi
 echo "all checks passed"

@@ -47,7 +47,10 @@ HB_STALE=180              # seconds without a heartbeat after which a claimed jo
 #    holds or that rocm-smi / nvidia-smi shows busy (--force to override).
 bash tools/pool.sh start 0,1,2,3
 bash tools/pool.sh start 4,5,6,7 --node NODE
-bash tools/pool.sh runners         # live runners: node, pool, GPUs, pid, since
+bash tools/pool.sh runners         # live runners: node, pool, GPUs, whole/shared, pid, since
+
+# or one runner that shares its GPUs: each job gets exactly the GPUs it asks for (-g), jobs run side by side
+bash tools/pool.sh start 0,1,2,3 --share
 
 # 2. submit jobs (each gets its runner's GPUs in CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES, the count in
 #    POOL_GPUS, its name in POOL_JOB)
@@ -84,8 +87,12 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 - **When an allocation ends**, its running jobs stay claimed with no exit code; `status` shows them `ORPHANED`
   once their heartbeat is older than `HB_STALE`. Start runners on a new allocation, then `requeue --dead NAME`
   (check the job copes with its half-written outputs). Stop runners with `pool.sh stop`, never `kill`.
-- **Runners take the first job that fits.** A 4-GPU runner also runs a 1-GPU job. Put multi-GPU jobs first or give
-  them their own pool (`submit -p big ...` and runners started with `run 0,1,2,3 big`).
+- **Whole or shared runners.** A runner started without `--share` runs one job at a time and gives it all its GPUs,
+  so a 4-GPU runner also runs a 1-GPU job on all four. With `--share` it hands each job exactly its `-g` count of
+  free GPUs and runs jobs side by side; a finished job's GPUs go back to the free set, and no GPU is ever given to
+  two jobs. It starts the first queued job that fits the free GPUs, so smaller jobs may start before a larger one
+  still waiting for enough GPUs; to keep a large job from waiting long, give it its own pool. Either way a job
+  never names GPU numbers: it uses `$CUDA_VISIBLE_DEVICES` / `$HIP_VISIBLE_DEVICES`.
 - **Commands are one line.** Put longer work in a script and submit `bash jobs/my_run.sh`.
 - **Moving to another node** on the same filesystem: start runners there; the queue carries over.
 - **Shared accounts:** keep the pool inside your own project folder, and check `nvidia-smi` / `rocm-smi` before

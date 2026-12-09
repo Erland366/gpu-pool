@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0 (2026-12-09)
+
+- `pool.sh start GPU_LIST --share` (and `run ... --share`): one runner shares its GPUs, giving each job exactly
+  its `-g` count of free GPUs and running jobs side by side; a GPU is never given to two jobs, a finished job's GPUs
+  return to the free set, and `stop` lets running jobs finish. Without `--share` nothing changes.
+- `pool.sh runners` shows whether a runner is whole or shared.
+
 ## v1.7.0 (2026-12-09)
 
 - `run.sh` names every log `LOG_DIR/NAME_<UTC time>.log` and prints its path at the start, so a `--log` NAME
