@@ -118,7 +118,10 @@ Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDI
   image and its SHA-256 (cached in `IMAGE.sif.sha256`, computed once), git commit, dirty flag and Slurm job.
   The commit and dirty flag also reach the command as `${GIT_ENV_PREFIX}_GIT_COMMIT` / `_GIT_DIRTY`.
 - **Private HOME and /tmp** per run if the project asks (default on NVIDIA, off on AMD).
-- On NVIDIA the log also records the GPU's name, UUID and driver version.
+- On NVIDIA the log also records the GPU's name, UUID and driver version, and a **faulty GPU is refused before the
+  run starts**: every `nvidia-smi` call has a time limit (`RUN_SMI_TIMEOUT`, 30 s), and a GPU whose temperature,
+  compute mode or performance state reads as an error (`ERR!`, `Unknown Error`, `GPU is lost`) stops the run with a
+  message naming the node, so the job can be resubmitted with `sbatch --exclude=NODE`.
 - **Code copied without `.git`** (shipped as files) works too: the commit and dirty flag come from `RUN_GIT_COMMIT`
   and `RUN_GIT_DIRTY`, recorded as `unknown` when unset (`--clean` then refuses).
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9.0 (2026-12-09)
+
+- `run.sh` on NVIDIA refuses a faulty GPU before starting: every `nvidia-smi` call has a time limit
+  (`RUN_SMI_TIMEOUT`, default 30 s), and a GPU whose temperature, compute mode or performance state reads as an error
+  is refused with the node and GPU named (found on the A100 cluster: a GPU showing ERR! made one job hang for an hour
+  and another fail with "no accelerator").
+
 ## v1.8.0 (2026-12-09)
 
 - `pool.sh start GPU_LIST --share` (and `run ... --share`): one runner shares its GPUs, giving each job exactly

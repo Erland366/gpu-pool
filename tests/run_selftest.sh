@@ -21,7 +21,10 @@ EOF
 cat > "$work/bin/nvidia-smi" <<'EOF'
 #!/bin/bash
 [[ $1 == -L ]] && { echo "GPU 0: fake"; exit 0; }
+[[ -n ${FAKE_HANG:-} ]] && sleep 30
 if [[ $* == *uuid,name,driver_version* ]]; then for i in 0 1 2 3; do echo "GPU-uuid-$i, NVIDIA A100-SXM4-40GB, 570.195.03"; done
+elif [[ $* == *uuid,temperature.gpu,compute_mode,pstate* ]]; then
+  for i in 0 1 2 3; do if [[ $i == "${FAKE_ERR_GPU:-}" ]]; then echo "GPU-uuid-$i, [Unknown Error], ERR!, [Unknown Error]"; else echo "GPU-uuid-$i, 35, Default, P0"; fi; done
 else for i in 0 1 2 3; do echo "$i, GPU-uuid-$i"; done; fi
 EOF
 chmod +x "$work/bin/"*
@@ -103,6 +106,15 @@ mkdir -p "$work/copy/tools" && cp -r containers "$work/copy/" && cp "$R" "$work/
 check "a copy without .git runs, with the commit passed in" bash -c "head -1 $work/copy/logs/copy_*.log | grep -q 'commit=abc123 dirty=0'"
 check "a copy without .git and no commit given records unknown, and --clean refuses it" bash -c \
   "cd '$work/copy' && SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --gpu 0 --log copy2 img true > /dev/null 2>&1 && head -1 logs/copy2_*.log | grep -q 'commit=unknown dirty=unknown' && ! SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --clean --gpu 0 --log copy3 img true 2>/dev/null"
+
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 FAKE_ERR_GPU=3 "$R" --print --gpu 1 --log t15 img true 2>&1)
+check "NVIDIA: a GPU whose state reads ERR! is refused, naming node and GPU" bash -c "[[ '$out' == *'GPU GPU-uuid-3 on '*'looks faulty'*'--exclude='* ]]"
+check "NVIDIA: another, healthy GPU on that node is still used" bash -c \
+  "SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 FAKE_ERR_GPU=3 '$R' --print --gpu 0 --log t16 img true > /dev/null"
+start=$(date +%s)
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=0 FAKE_HANG=1 RUN_SMI_TIMEOUT=2 "$R" --print --gpu 0 --log t17 img true 2>&1)
+check "NVIDIA: a hanging nvidia-smi fails fast with a clear message" bash -c \
+  "[[ '$out' == *'nvidia-smi did not answer within 2 s'* && \$(( \$(date +%s) - $start )) -lt 10 ]]"
 
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
