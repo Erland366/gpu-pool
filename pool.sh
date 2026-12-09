@@ -2,7 +2,6 @@
 # pool.sh: a file-based GPU job queue for an allocated node (Slurm or not). Runners, one per GPU group, keep taking
 # jobs from a plain text file until told to stop, so GPUs stay busy after you log out. Plain bash, no daemon,
 # no database; several runners on several nodes can share one queue on a shared filesystem.
-# Adapted from Akhmed Sakip's tools/sft_rho/pool_runner.sh (copus-megatron).
 #
 # Run every command from the project root (the folder that holds .pool/). POOL defaults to "main".
 #   pool.sh submit [-p POOL] [-g GPUS] [-a AFTER] NAME 'COMMAND'   add a job (GPUS default 1, AFTER default -)
@@ -150,7 +149,7 @@ remove)
 stop)   pool=${1:-main}; touch "$POOL_DIR/$pool.stop"; echo "stop requested for pool $pool"; exit 0 ;;
 unstop) pool=${1:-main}; rm -f "$POOL_DIR/$pool.stop"; echo "stop file removed for pool $pool"; exit 0 ;;
 run) ;;
-*) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 # run: the runner loop, on the compute node

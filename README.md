@@ -83,7 +83,3 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 ## Test
 
 `bash tests/selftest.sh` runs a real runner on a fake GPU list in a temporary folder (CPU only, about 40 s).
-
-## Origin
-
-Adapted from Akhmed Sakip's `tools/sft_rho/pool_runner.sh` (copus-megatron).
