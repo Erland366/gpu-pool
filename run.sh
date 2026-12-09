@@ -28,8 +28,8 @@
 #   IMAGE_DIR (containers) LOG_DIR (logs) IMAGE_SUFFIX_AMD ("") IMAGE_SUFFIX_NVIDIA ("") RUNTIME (auto)
 #   ROCM (0: never --rocm) SLURM_MODE_AMD (wrap) SLURM_MODE_NVIDIA (require) PRIVATE_TMP_AMD (0)
 #   PRIVATE_TMP_NVIDIA (1) GIT_ENV_PREFIX (RUN) JOBID_VAR ("") ENV=(K=V ...) BINDS=(SRC[:DST] ...)
-#   EXTRA_FLAGS=(...) and a function pre_run that may add to ENV, BINDS, EXTRA_FLAGS and CLEANUP (paths removed
-#   after the run).
+#   EXTRA_FLAGS=(...) CONTAINER_PWD (REPO: the folder the command starts in, inside the container) and a function
+#   pre_run that may change any of these and add to CLEANUP (paths removed after the run).
 set -euo pipefail
 
 gpu="" log="" print=0
@@ -56,7 +56,7 @@ else die "no AMD (/dev/kfd) or NVIDIA (nvidia-smi) GPU on $(hostname -s); set RU
 
 IMAGE_DIR=containers LOG_DIR=logs IMAGE_SUFFIX_AMD="" IMAGE_SUFFIX_NVIDIA="" RUNTIME=auto ROCM=0
 SLURM_MODE_AMD=wrap SLURM_MODE_NVIDIA=require PRIVATE_TMP_AMD=0 PRIVATE_TMP_NVIDIA=1 GIT_ENV_PREFIX=RUN JOBID_VAR=""
-ENV=(HF_HUB_OFFLINE=1) BINDS=() EXTRA_FLAGS=() CLEANUP=()
+ENV=(HF_HUB_OFFLINE=1) BINDS=() EXTRA_FLAGS=() CLEANUP=() CONTAINER_PWD=""
 pre_run() { :; }
 conf="$REPO/containers/run.conf"
 [[ -f $conf ]] && source "$conf"
@@ -138,7 +138,7 @@ envs=()
 for e in "${gpu_env[@]}" "${ENV[@]}" "${GIT_ENV_PREFIX}_GIT_COMMIT=$commit" "${GIT_ENV_PREFIX}_GIT_DIRTY=$dirty"; do
   envs+=(--env "$e")
 done
-cmd=("${wrap[@]}" "$RUNTIME" exec "${flags[@]}" "${envs[@]}" --pwd "$REPO" "$sif" "$@")
+cmd=("${wrap[@]}" "$RUNTIME" exec "${flags[@]}" "${envs[@]}" --pwd "${CONTAINER_PWD:-$REPO}" "$sif" "$@")
 
 if (( print )); then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 { echo "# $(date -Is) host=$(hostname -s) vendor=$VENDOR gpu=$gpu device=$device image=$IMAGE image_sha256=$image_sha256 commit=$commit dirty=$dirty job=${job:-none}"

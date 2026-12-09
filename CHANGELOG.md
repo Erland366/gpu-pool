@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.0 (2026-12-09)
+
+- `run.sh`: `CONTAINER_PWD` setting, the folder the command starts in inside the container (default: the
+  project's own path), for images that mount the project elsewhere (e.g. read-only at /repo).
+
 ## v1.2.0 (2026-12-09)
 
 - `run.sh`: the container launcher (Apptainer/Singularity, AMD and NVIDIA), with per-project settings in

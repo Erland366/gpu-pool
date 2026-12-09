@@ -82,5 +82,10 @@ SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --gpu 0 --log dirty img true > /dev/null 2>&1
 check "uncommitted changes are recorded as dirty" bash -c "head -1 logs/dirty.log | grep -q 'dirty=1' && grep -q 'PROJ_GIT_DIRTY=1' logs/dirty.log"
 check "a missing image is refused" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --print --gpu 0 --log t11 nope true 2>/dev/null"
 
+echo '[[ -n ${TEST_PWD:-} ]] && CONTAINER_PWD=$TEST_PWD' >> containers/run.conf
+git -c user.email=t@t -c user.name=t commit -qam pwd
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=amd TEST_PWD=/repo "$R" --print --gpu 0 --log t12 img true)
+check "CONTAINER_PWD sets the starting folder inside the container" bash -c "[[ '$out' == *'--pwd /repo $P/containers/img.sif true '* ]]"
+
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
