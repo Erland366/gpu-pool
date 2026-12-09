@@ -1,55 +1,64 @@
 #!/bin/bash
-# install.sh: put a pinned copy of pool.sh into a project, or update the one it has.
+# install.sh: put pinned copies of gpu-pool's scripts into a project, or update the ones it has.
 #
-#   ./install.sh PROJECT_DIR [--dest tools/pool.sh] [--force]
+#   ./install.sh PROJECT_DIR [--dir tools] [--force]
 #
-# Writes PROJECT_DIR/<dest> (default tools/pool.sh) and, next to it, pool.sh.version naming the gpu-pool commit it
-# came from; adds .pool/ to the project's .gitignore. Commit both files in the project afterwards, so the project's
-# history records which pool.sh its jobs ran with.
+# Writes PROJECT_DIR/<dir>/pool.sh (the job queue) and <dir>/run.sh (the container launcher), and
+# <dir>/gpu-pool.version naming the gpu-pool commit they came from (it replaces an older pool.sh.version); adds
+# .pool/ to the project's .gitignore. Commit them in the project afterwards, so the project's history records which
+# version its jobs ran with.
 #
-# Safe while runners are running: the new file replaces the old one by rename, so a runner already reading the old
-# file keeps it (bash reads a running script as it goes; editing that file in place can break the runner). Runners
-# pick up the new version only when restarted (pool.sh stop, then start them again).
-# Refuses when this gpu-pool checkout has uncommitted changes (the version must name a commit), and when the
-# project's copy has local edits that would be lost (--force overwrites them).
+# Safe while runners are running: each new file replaces the old one by rename, so a process already reading the old
+# file keeps it (bash reads a running script as it goes; editing that file in place can break it). Runners pick up
+# the new pool.sh only when restarted (pool.sh stop, then pool.sh start).
+# Refuses when this gpu-pool checkout has uncommitted changes (the version must name a commit), and when a project
+# copy has local edits that would be lost (--force overwrites them).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-project="" dest=tools/pool.sh force=0
+FILES=(pool.sh run.sh)
+project="" dir=tools force=0
+usage() { awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; }
 while (( $# )); do
   case $1 in
-    --dest) dest=${2:?--dest needs a path}; shift 2 ;;
+    --dir) dir=${2:?--dir needs a path}; shift 2 ;;
     --force) force=1; shift ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; exit 2 ;;
     *) [[ -z $project ]] || { echo "error: one PROJECT_DIR only" >&2; exit 2; }; project=$1; shift ;;
   esac
 done
-[[ -n $project ]] || { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ -n $project ]] || { usage; exit 2; }
 [[ -d $project ]] || { echo "error: $project is not a directory" >&2; exit 1; }
 [[ -z $(git -C "$here" status --porcelain) ]] || {
-  echo "error: $here has uncommitted changes; commit them first so the installed copy names a real version" >&2; exit 1; }
+  echo "error: $here has uncommitted changes; commit them first so the installed copies name a real version" >&2; exit 1; }
 sha=$(git -C "$here" rev-parse HEAD)
 desc=$(git -C "$here" describe --tags --always 2>/dev/null || echo "${sha:0:7}")
-target="$project/$dest"; verfile="$(dirname "$target")/pool.sh.version"
+dest="$project/$dir"
 
-known_version() {  # FILE -> 0 if it equals pool.sh at some gpu-pool commit (so it has no local edits)
+known_version() {  # NAME FILE -> 0 if FILE equals NAME at some gpu-pool commit (so it has no local edits)
   local c
-  for c in $(git -C "$here" log --format=%H -- pool.sh); do
-    git -C "$here" show "$c:pool.sh" | cmp -s - "$1" && return 0
+  for c in $(git -C "$here" log --format=%H -- "$1"); do
+    git -C "$here" show "$c:$1" 2>/dev/null | cmp -s - "$2" && return 0
   done
   return 1
 }
-if [[ -f $target && $force == 0 ]] && ! cmp -s "$here/pool.sh" "$target" && ! known_version "$target"; then
-  echo "error: $target matches no gpu-pool version (local edits?); --force overwrites it. Differences:" >&2
-  diff "$target" "$here/pool.sh" | head -20 >&2 || true
-  exit 1
-fi
+for f in "${FILES[@]}"; do
+  t="$dest/$f"
+  if [[ -f $t && $force == 0 ]] && ! cmp -s "$here/$f" "$t" && ! known_version "$f" "$t"; then
+    echo "error: $t matches no gpu-pool version (local edits?); --force overwrites it. Differences:" >&2
+    diff "$t" "$here/$f" | head -20 >&2 || true
+    exit 1
+  fi
+done
 
-mkdir -p "$(dirname "$target")"
-tmp="$target.tmp.$$"; cp "$here/pool.sh" "$tmp"; chmod +x "$tmp"; mv -f "$tmp" "$target"
-printf 'gpu-pool %s %s https://github.com/Erland366/gpu-pool\n' "$sha" "$desc" > "$verfile.tmp.$$"
-mv -f "$verfile.tmp.$$" "$verfile"
+mkdir -p "$dest"
+for f in "${FILES[@]}"; do
+  tmp="$dest/$f.tmp.$$"; cp "$here/$f" "$tmp"; chmod +x "$tmp"; mv -f "$tmp" "$dest/$f"
+done
+printf 'gpu-pool %s %s https://github.com/Erland366/gpu-pool\n' "$sha" "$desc" > "$dest/gpu-pool.version.tmp.$$"
+mv -f "$dest/gpu-pool.version.tmp.$$" "$dest/gpu-pool.version"
+[[ -f $dest/pool.sh.version ]] && rm -f "$dest/pool.sh.version" && echo "removed the older $dir/pool.sh.version"
 gi="$project/.gitignore"
 grep -qxE '/?\.pool/?' "$gi" 2>/dev/null || { echo '.pool/' >> "$gi"; echo "added .pool/ to $gi"; }
-echo "installed gpu-pool $desc at $target (version in $verfile)"
-echo "next: commit $dest and $(dirname "$dest")/pool.sh.version in the project; restart runners to use it"
+echo "installed gpu-pool $desc: $dir/pool.sh, $dir/run.sh (version in $dir/gpu-pool.version)"
+echo "next: commit them in the project; restart runners to use the new pool.sh"
