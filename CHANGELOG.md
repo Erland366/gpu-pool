@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.1 (2026-12-09)
+
+- Docs: an ssh session into a node is not adopted into your Slurm job on every cluster (it was not on the
+  MI210 cluster); stop runners before the allocation ends. No change in behaviour.
+
 ## v1.4.0 (2026-12-09)
 
 - `run.sh` no longer handles Slurm: it runs on the node it is called on, never through srun, and only records

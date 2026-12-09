@@ -74,9 +74,10 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 - **Dependencies:** `ok:NAME` waits for NAME to succeed (if it fails, the job is `blocked` until NAME is requeued
   and succeeds); `done:NAME` waits for NAME to finish either way; a path or glob waits for that file. A short smoke
   job with the real jobs on `ok:smoke` catches a typo in minutes instead of overnight.
-- **Start runners with `pool.sh start`, not srun.** It detaches the runner with `setsid`; with `--node` it goes
-  through ssh, which puts the runner inside your Slurm job on that node. A runner started under `srun` dies when
-  that step ends, and every runner dies when the allocation ends. (`pool.sh run GPU_LIST` is the runner loop
+- **Start runners with `pool.sh start`, not srun.** It detaches the runner with `setsid` (with `--node`, over
+  ssh on that node), so it keeps going after you log out. A runner started under `srun` dies when that step ends.
+  A runner is not stopped by Slurm when your allocation ends unless it runs inside the job, so stop runners with
+  `pool.sh stop` before an allocation runs out. (`pool.sh run GPU_LIST` is the runner loop
   itself, for starting by hand.)
 - **When an allocation ends**, its running jobs stay claimed with no exit code; `status` shows them `ORPHANED`
   once their heartbeat is older than `HB_STALE`. Start runners on a new allocation, then `requeue --dead NAME`
@@ -119,4 +120,4 @@ driver script spread work over `$CUDA_VISIBLE_DEVICES`.
 ## Test
 
 `bash tests/selftest.sh` runs a real runner on a fake GPU list in a temporary folder (CPU only, about 80 s).
-`bash tests/run_selftest.sh` checks run.sh's commands with fake apptainer, srun and nvidia-smi (a few seconds).
+`bash tests/run_selftest.sh` checks run.sh's commands with fake apptainer and nvidia-smi (a few seconds).
