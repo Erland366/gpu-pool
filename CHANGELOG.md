@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.6.0 (2026-12-09)
+
+- `run.sh --clean`: refuse to run with uncommitted changes.
+- `run.sh` records the GPU's name, UUID and driver version on NVIDIA (second log line).
+- `run.sh` runs from a copy without `.git`: the project is the folder above `tools/`; commit and dirty flag from
+  `RUN_GIT_COMMIT` / `RUN_GIT_DIRTY`, else `unknown`.
+- `RUNTIME_AMD` / `RUNTIME_NVIDIA` pin the container runtime per vendor (run.sh and build.sh).
+- A run.conf whose last line is a false test no longer stops run.sh or build.sh.
+
 ## v1.5.0 (2026-12-09)
 
 - `build.sh`: builds a project's images the same way everywhere (`--fakeroot`, temp in RAM, `.partial` then rename,

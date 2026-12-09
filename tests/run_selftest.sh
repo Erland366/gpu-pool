@@ -21,7 +21,8 @@ EOF
 cat > "$work/bin/nvidia-smi" <<'EOF'
 #!/bin/bash
 [[ $1 == -L ]] && { echo "GPU 0: fake"; exit 0; }
-for i in 0 1 2 3; do echo "$i, GPU-uuid-$i"; done
+if [[ $* == *uuid,name,driver_version* ]]; then for i in 0 1 2 3; do echo "GPU-uuid-$i, NVIDIA A100-SXM4-40GB, 570.195.03"; done
+else for i in 0 1 2 3; do echo "$i, GPU-uuid-$i"; done; fi
 EOF
 chmod +x "$work/bin/"*
 cd "$work/proj" && git init -q && echo a > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init
@@ -80,6 +81,26 @@ echo '[[ -n ${TEST_PWD:-} ]] && CONTAINER_PWD=$TEST_PWD' >> containers/run.conf
 git -c user.email=t@t -c user.name=t commit -qam pwd
 out=$(SLURM_JOB_ID=5 RUN_VENDOR=amd TEST_PWD=/repo "$R" --print --gpu 0 --log t12 img true)
 check "CONTAINER_PWD sets the starting folder inside the container" bash -c "[[ '$out' == *'--pwd /repo $P/containers/img.sif true '* ]]"
+
+git checkout -q a.txt
+SLURM_JOB_ID=7 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=2,3 "$R" --gpu 0 --log nvreal img true > /dev/null 2>&1
+check "NVIDIA: the log records the GPU's name, UUID and driver" bash -c \
+  "sed -n 2p logs/nvreal.log | grep -q '^# gpu_name=NVIDIA_A100-SXM4-40GB gpu_uuid=GPU-uuid-2 driver=570.195.03$'"
+echo c >> a.txt
+check "--clean refuses uncommitted changes" bash -c "! SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --clean --gpu 0 --log cl1 img true 2>/dev/null"
+git checkout -q a.txt
+check "--clean runs on a clean checkout" bash -c "SLURM_JOB_ID=5 RUN_VENDOR=amd '$R' --clean --gpu 0 --log cl2 img true > /dev/null 2>&1"
+echo 'RUNTIME_NVIDIA=singularity' >> containers/run.conf
+git -c user.email=t@t -c user.name=t commit -qam pin
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=0 "$R" --print --gpu 0 --log t13 img true)
+check "RUNTIME_NVIDIA pins the NVIDIA runtime" bash -c "[[ '$out' == 'singularity exec --nv '* ]]"
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --gpu 0 --log t14 img true)
+check "and leaves the AMD runtime alone" bash -c "[[ '$out' == 'apptainer exec '* ]]"
+mkdir -p "$work/copy/tools" && cp -r containers "$work/copy/" && cp "$R" "$work/copy/tools/run.sh"
+(cd "$work/copy" && SLURM_JOB_ID=5 RUN_VENDOR=amd RUN_GIT_COMMIT=abc123 RUN_GIT_DIRTY=0 tools/run.sh --gpu 0 --log copy img true > /dev/null 2>&1)
+check "a copy without .git runs, with the commit passed in" bash -c "head -1 '$work/copy/logs/copy.log' | grep -q 'commit=abc123 dirty=0'"
+check "a copy without .git and no commit given records unknown, and --clean refuses it" bash -c \
+  "cd '$work/copy' && SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --gpu 0 --log copy2 img true > /dev/null 2>&1 && head -1 logs/copy2.log | grep -q 'commit=unknown dirty=unknown' && ! SLURM_JOB_ID=5 RUN_VENDOR=amd tools/run.sh --clean --gpu 0 --log copy3 img true 2>/dev/null"
 
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

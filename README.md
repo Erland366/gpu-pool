@@ -96,6 +96,7 @@ bash tools/pool.sh stop                    # runners exit after their current jo
 ```bash
 tools/run.sh --gpu N --log NAME IMAGE COMMAND [ARGS...]
 tools/run.sh --print --gpu N --log NAME IMAGE COMMAND...   # show the container command, run nothing
+tools/run.sh --clean ...                                   # refuse to run with uncommitted changes
 ```
 
 Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDIA nodes:
@@ -109,8 +110,17 @@ Runs COMMAND in `containers/IMAGE.sif` on one GPU, the same way on AMD and NVIDI
   image and its SHA-256 (cached in `IMAGE.sif.sha256`, computed once), git commit, dirty flag and Slurm job.
   The commit and dirty flag also reach the command as `${GIT_ENV_PREFIX}_GIT_COMMIT` / `_GIT_DIRTY`.
 - **Private HOME and /tmp** per run if the project asks (default on NVIDIA, off on AMD).
+- On NVIDIA the log also records the GPU's name, UUID and driver version.
+- **Code copied without `.git`** (shipped as files) works too: the commit and dirty flag come from `RUN_GIT_COMMIT`
+  and `RUN_GIT_DIRTY`, recorded as `unknown` when unset (`--clean` then refuses).
 
-Project settings go in `containers/run.conf` (bash, committed): image suffix per vendor, `--rocm` on or off,
+**Slurm batch jobs** (e.g. a cluster without a long-lived allocation): the `.sbatch` file holds only the `#SBATCH`
+header and the run itself, `tools/run.sh --gpu 0 --log NAME IMAGE command...`; `--gpu 0` is the first GPU of the
+job (an index into `$CUDA_VISIBLE_DEVICES`). Keep shell monitoring out of the `.sbatch` file; some clusters'
+submit filters reject scripts that look like monitoring.
+
+Project settings go in `containers/run.conf` (bash, committed): image suffix per vendor, the runtime per vendor
+(`RUNTIME_AMD`, `RUNTIME_NVIDIA`; pin it so a newly installed runtime never changes a reference run), `--rocm` on or off,
 private HOME and /tmp per vendor, the starting folder inside the container (`CONTAINER_PWD`), `ENV`, `BINDS`, `EXTRA_FLAGS`, and a
 `pre_run` function for anything else (a per-run cache folder, an image-specific path). `tools/run.sh --help` lists
 them all. A project wrapper such as `bin/<project>` usually just turns `SCRIPT ARGS` into

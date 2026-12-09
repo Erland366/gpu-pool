@@ -54,6 +54,12 @@ check "pre_build maps a name to its recipe and adds build arguments" bash -c \
 out=$(RUN_VENDOR=nvidia "$B" --print gen-cu128)
 check "--print shows recipe, image and command, and builds nothing" bash -c \
   "[[ '$out' == *'gen-cu128: containers/gen-cuda.def -> containers/gen-cu128.sif'* && '$out' == *'--build-arg CUDA_TAG=cu128'* && ! -e containers/gen-cu128.sif ]]"
+cp "$work/bin/apptainer" "$work/bin/singularity"
+echo 'RUNTIME_NVIDIA=singularity' >> containers/run.conf; git -c user.email=t@t -c user.name=t commit -qam pin
+out=$(RUN_VENDOR=nvidia "$B" --print one)
+check "RUNTIME_NVIDIA pins the build runtime on NVIDIA" bash -c "[[ '$out' == *'singularity build --fakeroot'* ]]"
+out=$(RUN_VENDOR=amd "$B" --print one)
+check "and AMD keeps apptainer" bash -c "[[ '$out' == *'apptainer build --fakeroot'* ]]"
 check "a missing recipe is refused" bash -c "! '$B' nope > /dev/null 2>&1"
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
