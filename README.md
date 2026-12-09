@@ -34,7 +34,7 @@ restart (`pool.sh stop`, then start them again). `install.sh` refuses to overwri
 
 ```bash
 SETUP="source env.sh"     # run in each job's shell before its command (conda env, modules, exports)
-LOG_DIR=.pool/logs        # where NAME.log goes
+LOG_DIR=.pool/logs        # where each job's log, NAME_<UTC time>.log, goes
 STALL=2400                # seconds of log silence that `watch` reports as a stall
 HB_STALE=180              # seconds without a heartbeat after which a claimed job counts as orphaned
 ```
@@ -59,7 +59,7 @@ bash tools/pool.sh submit --name plot   --gpus 0 --after ok:lr1e-5,ok:lr2e-5 -- 
 # 3. check
 bash tools/pool.sh status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
 bash tools/pool.sh watch 600       # returns at a failure, a stalled log, all done, or after 600 s
-tail -f .pool/logs/lr1e-5.log
+tail -f "$(bash tools/pool.sh log lr1e-5)"   # each run of a job has its own .pool/logs/NAME_<UTC time>.log
 cat .pool/main.events              # every start and end with its node and GPUs
 
 # 4. fix things

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.1.0 (2026-12-09)
+
+- Each run of a queued job writes its own `LOG_DIR/NAME_<UTC time>.log`, recorded in `.pool/POOL.claims/NAME/log`;
+  `pool.sh log NAME` prints the path. `watch` reads the recorded log; `requeue` no longer renames logs (a log from
+  an older pool.sh, `NAME.log`, is kept aside as `NAME_<time>-old.log`).
+
 ## v2.0.1 (2026-12-09)
 
 - `run.sh` on NVIDIA: a failing `nvidia-smi` (e.g. exit 6, "No devices were found") now stops the run with its exit
