@@ -1,0 +1,89 @@
+# gpu-pool
+
+A GPU job queue made of one bash script and a few text files. You submit jobs; runners on the GPU node take them
+in order and keep going after you log out. No daemon, no database: the queue is plain files under `.pool/` in your
+project, so runners on several nodes of a shared filesystem can share it, and a job is never taken twice (a claim
+is an atomic `mkdir`). Works with Slurm or without, on NVIDIA (`CUDA_VISIBLE_DEVICES`) and AMD
+(`HIP_VISIBLE_DEVICES`).
+
+## Install into a project (a pinned copy)
+
+```bash
+git clone https://github.com/Erland366/gpu-pool ~/gpu-pool
+~/gpu-pool/install.sh path/to/project          # writes tools/pool.sh and tools/pool.sh.version
+cd path/to/project && git add tools/pool.sh tools/pool.sh.version .gitignore && git commit -m "Add gpu-pool"
+```
+
+Each project keeps its own copy, plus `pool.sh.version` naming the gpu-pool commit it came from, committed with
+the project. So an update reaches one project at a time, never a queue running elsewhere, and a project's history
+records which version ran its jobs.
+
+**Update:** `git -C ~/gpu-pool pull && ~/gpu-pool/install.sh path/to/project`, then commit. The new file replaces
+the old one by rename, so runners already running keep the old version safely; they use the new one after a
+restart (`pool.sh stop`, then start them again). `install.sh` refuses to overwrite a copy with local edits
+(`--force` to overwrite) and refuses to run from a gpu-pool checkout with uncommitted changes.
+
+**Project settings** (optional) go in `.pool/config.sh`, which is not committed:
+
+```bash
+SETUP="source env.sh"     # run in each job's shell before its command (conda env, modules, exports)
+LOG_DIR=.pool/logs        # where NAME.log goes
+STALL=2400                # seconds of log silence that `watch` reports as a stall
+HB_STALE=180              # seconds without a heartbeat after which a claimed job counts as orphaned
+```
+
+## Use it (from the project root)
+
+```bash
+# 1. start runners on the node, one per GPU group (here 4 runners x 2 GPUs)
+for g in 0,1 2,3 4,5 6,7; do
+  ssh NODE "cd $PWD && mkdir -p .pool/runners && setsid -f bash tools/pool.sh run $g main \
+    >> .pool/runners/main_NODE_g${g/,/-}.log 2>&1 < /dev/null"
+done
+
+# 2. submit jobs (each gets its runner's GPUs in CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES, the count in
+#    POOL_GPUS, its name in POOL_JOB)
+bash tools/pool.sh submit -g 2 smoke   'python train.py --lr 1e-5 --max-steps 5'
+bash tools/pool.sh submit -g 2 -a ok:smoke lr1e-5 'python train.py --lr 1e-5'
+bash tools/pool.sh submit -g 2 -a ok:smoke lr2e-5 'python train.py --lr 2e-5'
+bash tools/pool.sh submit -a ok:lr1e-5,ok:lr2e-5 plot 'python plot.py'
+
+# 3. check
+bash tools/pool.sh status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
+bash tools/pool.sh watch 600       # returns at a failure, a stalled log, all done, or after 600 s
+tail -f .pool/logs/lr1e-5.log
+cat .pool/main.events              # every start and end with its node and GPUs
+
+# 4. fix things
+bash tools/pool.sh requeue lr2e-5          # run a finished or failed job again (old log kept)
+bash tools/pool.sh requeue --dead lr2e-5   # free a job left ORPHANED when its allocation ended
+bash tools/pool.sh remove plot             # drop a job that has not started
+bash tools/pool.sh stop                    # runners exit after their current job; `unstop` to undo
+```
+
+`bash tools/pool.sh` with no arguments prints the full reference.
+
+## Things to know
+
+- **Dependencies:** `ok:NAME` waits for NAME to succeed (if it fails, the job is `blocked` until NAME is requeued
+  and succeeds); `done:NAME` waits for NAME to finish either way; a path or glob waits for that file. A short smoke
+  job with the real jobs on `ok:smoke` catches a typo in minutes instead of overnight.
+- **Start runners with ssh + setsid, not srun.** ssh into a node where you hold a Slurm job puts the runner inside
+  that job; a runner started under `srun` dies when that step ends. Runners also die when the allocation ends.
+- **When an allocation ends**, its running jobs stay claimed with no exit code; `status` shows them `ORPHANED`
+  once their heartbeat is older than `HB_STALE`. Start runners on a new allocation, then `requeue --dead NAME`
+  (check the job copes with its half-written outputs). Stop runners with `pool.sh stop`, never `kill`.
+- **Runners take the first job that fits.** A 4-GPU runner also runs a 1-GPU job. Put multi-GPU jobs first or give
+  them their own pool (`submit -p big ...` and runners started with `run 0,1,2,3 big`).
+- **Commands are one line.** Put longer work in a script and submit `bash jobs/my_run.sh`.
+- **Moving to another node** on the same filesystem: start runners there; the queue carries over.
+- **Shared accounts:** keep the pool inside your own project folder, and check `nvidia-smi` / `rocm-smi` before
+  starting runners on GPUs someone else may be using.
+
+## Test
+
+`bash tests/selftest.sh` runs a real runner on a fake GPU list in a temporary folder (CPU only, about 40 s).
+
+## Origin
+
+Adapted from Akhmed Sakip's `tools/sft_rho/pool_runner.sh` (copus-megatron).
