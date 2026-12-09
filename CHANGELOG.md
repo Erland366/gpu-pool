@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.1 (2026-12-09)
+
+- `run.sh` on NVIDIA: a failing `nvidia-smi` (e.g. exit 6, "No devices were found") now stops the run with its exit
+  code, output and node, instead of exiting silently (seen on the A100 cluster: jobs ended in 1 s with code 6 and no
+  message).
+
 ## v2.0.0 (2026-12-09)
 
 - **Runners are shared by default**: `pool.sh start --gpus LIST` runs jobs side by side, each on exactly its

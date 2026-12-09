@@ -22,6 +22,7 @@ cat > "$work/bin/nvidia-smi" <<'EOF'
 #!/bin/bash
 [[ $1 == -L ]] && { echo "GPU 0: fake"; exit 0; }
 [[ -n ${FAKE_HANG:-} ]] && sleep 30
+[[ -n ${FAKE_FAIL:-} ]] && { echo "No devices were found"; exit 6; }
 if [[ $* == *uuid,name,driver_version* ]]; then for i in 0 1 2 3; do echo "GPU-uuid-$i, NVIDIA A100-SXM4-40GB, 570.195.03"; done
 elif [[ $* == *uuid,temperature.gpu,compute_mode,pstate* ]]; then
   for i in 0 1 2 3; do if [[ $i == "${FAKE_ERR_GPU:-}" ]]; then echo "GPU-uuid-$i, [Unknown Error], ERR!, [Unknown Error]"; else echo "GPU-uuid-$i, 35, Default, P0"; fi; done
@@ -122,6 +123,10 @@ a3=$(SLURM_JOB_ID=5 RUN_VENDOR=amd "$R" --print --image img --gpu 1 --log k1 pyt
 mask() { sed -E 's/EXTRA_DIR=[^ ]*/EXTRA_DIR=X/' <<< "$1"; }
 a1=$(mask "$a1") a2=$(mask "$a2") a3=$(mask "$a3")
 check "--image NAME -- COMMAND gives the same run as the older positional form" bash -c "[[ -n '$a1' && '$a1' == '$a2' && '$a1' == '$a3' ]]"
+
+out=$(SLURM_JOB_ID=5 RUN_VENDOR=nvidia CUDA_VISIBLE_DEVICES=0 FAKE_FAIL=1 "$R" --print --gpu 0 --log t18 img true 2>&1); code=$?
+check "NVIDIA: a failing nvidia-smi stops the run with its exit code, output and node" bash -c \
+  "[[ $code != 0 && '$out' == *'nvidia-smi failed (exit 6) on '*'No devices were found'*'--exclude='* ]]"
 
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

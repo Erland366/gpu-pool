@@ -51,11 +51,12 @@ while (( $# )); do
   esac
 done
 die() { echo "error: $*" >&2; exit 1; }
-smi() {  # nvidia-smi with a time limit: a faulty GPU can make it hang
+smi() {  # nvidia-smi with a time limit; a hang or a failure stops the run with the reason (a faulty or missing GPU)
   local out rc
   out=$(timeout "${RUN_SMI_TIMEOUT:-30}" nvidia-smi "$@" 2>&1); rc=$?
-  (( rc == 124 )) && die "nvidia-smi did not answer within ${RUN_SMI_TIMEOUT:-30} s on $(hostname -s); a GPU there may be faulty"
-  printf '%s\n' "$out"; return $rc
+  (( rc == 124 )) && die "nvidia-smi did not answer within ${RUN_SMI_TIMEOUT:-30} s on $(hostname -s); a GPU there may be faulty; avoid this node (sbatch --exclude=$(hostname -s))"
+  (( rc != 0 )) && die "nvidia-smi failed (exit $rc) on $(hostname -s): $(tr '\n' ' ' <<< "$out" | cut -c1-200); this job may see no working GPU; avoid this node (sbatch --exclude=$(hostname -s))"
+  printf '%s\n' "$out"
 }
 if [[ -z $IMAGE && $# -ge 1 ]]; then IMAGE=$1; shift; [[ ${1:-} == -- ]] && shift; fi
 [[ $# -ge 1 && -n $gpu && -n $log && -n $IMAGE ]] || { awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2; }
