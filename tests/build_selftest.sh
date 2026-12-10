@@ -62,6 +62,9 @@ out=$(RUN_VENDOR=amd "$B" --print one)
 check "and AMD keeps apptainer" bash -c "[[ '$out' == *'apptainer build --fakeroot'* ]]"
 out=$(RUN_VENDOR=amd "$B" --print --image one)
 check "build.sh --image NAME works like the positional NAME" bash -c "[[ '$out' == *'one: containers/one.def -> containers/one.sif'* ]]"
+echo 'BUILD_EMPTY_TMP=1' >> containers/run.conf; git -c user.email=t@t -c user.name=t commit -qam emptytmp
+out=$(RUN_VENDOR=amd "$B" --print one)
+check "BUILD_EMPTY_TMP=1 binds an empty folder at /tmp" bash -c "[[ '$out' == *'build --fakeroot --force --bind EMPTY_DIR:/tmp'* ]]"
 check "a missing recipe is refused" bash -c "! '$B' nope > /dev/null 2>&1"
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

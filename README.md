@@ -46,6 +46,7 @@ HB_STALE=180              # seconds without a heartbeat after which a claimed jo
 #    It is SHARED: jobs run side by side, each on exactly the GPUs it asked for. start detaches the runner, picks
 #    its log name, and refuses GPUs another live runner holds or that rocm-smi / nvidia-smi shows busy.
 bash tools/pool.sh start --gpus 0,1,2,3
+bash tools/pool.sh start --gpus 4,5,6,7 --pool serve --slots 5    # at most 5 jobs at once (CPU-only ones included)
 bash tools/pool.sh runners         # live runners: node, pool, GPUs, shared/whole, pid, since
 
 # 2. submit jobs. --gpus N = HOW MANY GPUs THE JOB GETS (default 1). The job finds them in $CUDA_VISIBLE_DEVICES
@@ -55,6 +56,7 @@ bash tools/pool.sh submit --name smoke  --gpus 1 -- 'python train.py --lr 1e-5 -
 bash tools/pool.sh submit --name lr1e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 1e-5'
 bash tools/pool.sh submit --name lr2e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 2e-5'
 bash tools/pool.sh submit --name plot   --gpus 0 --after ok:lr1e-5,ok:lr2e-5 -- 'python plot.py'
+bash tools/pool.sh submit --name timing --gpus 1 --exclusive -- 'python bench.py'   # runs alone on its runner
 
 # 3. check
 bash tools/pool.sh status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
@@ -90,7 +92,13 @@ Every command takes `--pool NAME` to use another queue (default `main`), e.g. a 
   free GPUs and runs jobs side by side; a finished job's GPUs go back to the free set, and no GPU is ever given to
   two jobs. It starts the first queued job that fits the free GPUs, so smaller jobs may start before a larger one
   still waiting for enough GPUs; give a large job its own `--pool` if it must not wait. `start ... --whole` gives the
-  older behaviour: one job at a time, holding all the runner's GPUs (e.g. for timing runs that need the node quiet).
+  older behaviour: one job at a time, holding all the runner's GPUs.
+- **CPU-only jobs** (`--gpus 0`) always fit, so on a shared runner they would all start at once; `start --slots N`
+  caps how many jobs the runner runs at a time.
+- **Exclusive jobs** (`submit --exclusive`) start only when nothing else runs on their runner, and nothing else starts
+  there until they end; while one waits, the runner starts no new job, so it is not passed over. This governs one
+  runner only: other runners, pools and processes on the node carry on, so a job that needs the whole node quiet
+  (timing) should still check that itself (e.g. every GPU idle in rocm-smi / nvidia-smi before and after).
 - **Commands are one line.** Put longer work in a script and submit `bash jobs/my_run.sh`.
 - **Moving to another node** on the same filesystem: start runners there; the queue carries over.
 - **Shared accounts:** keep the pool inside your own project folder, and check `nvidia-smi` / `rocm-smi` before
@@ -155,6 +163,8 @@ arguments, commit, dirty flag), the installed package list as `containers/NAME.f
 (`FROZEN_PATH`, default `/opt/locks/frozen.txt`; commit it), and a log in `logs/build_NAME_<time>.log`. The vendor
 suffixes of run.conf apply here too. A `pre_build` function in run.conf may point a name at another recipe (`DEF`),
 image (`SIF`) or package list (`FROZEN_PATH`) and add `BUILD_ARGS` such as `--build-arg CUDA_TAG=cu126`.
+`BUILD_EMPTY_TMP=1` in run.conf binds an empty folder at `/tmp` during the build: a `--fakeroot` build otherwise
+sees the host's `/tmp`, and a recipe could pick up files from it.
 
 ## Test
 

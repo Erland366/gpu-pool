@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.2.0 (2026-12-10)
+
+- `pool.sh start --slots N`: a shared runner runs at most N jobs at once (CPU-only `--gpus 0` jobs otherwise all start
+  together).
+- `pool.sh submit --exclusive`: the job starts only on an empty runner and nothing else starts there until it ends;
+  while it waits the runner starts no new job. Stored as `N!` in the queue file, so an older pool.sh skips it rather
+  than running it unprotected. Governs one runner only.
+- `build.sh`: `BUILD_EMPTY_TMP=1` in run.conf binds an empty folder at `/tmp` during the build (checked with a real
+  Apptainer 1.5.3 build: the recipe saw 32 host files in /tmp without it, 0 with it).
+
 ## v2.1.0 (2026-12-09)
 
 - Each run of a queued job writes its own `LOG_DIR/NAME_<UTC time>.log`, recorded in `.pool/POOL.claims/NAME/log`;

@@ -141,5 +141,36 @@ check "watch reports a failed job with the last lines of its time-stamped log" b
 $P stop --pool wf > /dev/null
 for _ in $(seq 1 30); do kill -0 $wfr 2>/dev/null || break; sleep 1; done
 
+# --slots: at most N jobs at once, CPU-only ones included
+T='date +%s.%N > sl_$POOL_JOB.start; sleep 3; date +%s.%N > sl_$POOL_JOB.end'
+for j in c1 c2 c3 c4; do $P submit --pool sl --name $j --gpus 0 -- "$T" > /dev/null; done
+HB_EVERY=1 $P run 0 sl --slots 2 > sl_runner.log 2>&1 &
+slr=$!
+for _ in $(seq 1 60); do [[ -f .pool/sl.claims/c4/exit ]] && break; sleep 1; done
+check "--slots 2: all four CPU-only jobs ran, never more than two at once" python3 -c "
+import glob
+iv=[(float(open(f'sl_{j}.start').read()), float(open(f'sl_{j}.end').read())) for j in ('c1','c2','c3','c4')]
+peak=max(sum(1 for a,b in iv if a <= t < b) for t,_ in iv)
+assert peak == 2, peak"
+check "runners shows the slot limit" bash -c "$P runners --pool sl | grep -q 'shared,slots=2'"
+$P stop --pool sl > /dev/null
+for _ in $(seq 1 30); do kill -0 $slr 2>/dev/null || break; sleep 1; done
+
+# --exclusive: runs alone on its runner; later jobs wait for it
+E='date +%s.%N > ex_$POOL_JOB.start; sleep SECS; date +%s.%N > ex_$POOL_JOB.end'
+$P submit --pool ex --name e1 --gpus 1 -- "${E/SECS/4}" > /dev/null
+$P submit --pool ex --name x --gpus 1 --exclusive -- "${E/SECS/2}" > /dev/null
+$P submit --pool ex --name e2 --gpus 1 -- "${E/SECS/1}" > /dev/null
+check "status marks the exclusive job" bash -c "$P status --pool ex | grep -q '^x .*gpus>=1,excl'"
+HB_EVERY=1 $P run 0,1 ex > ex_runner.log 2>&1 &
+exr=$!
+for _ in $(seq 1 60); do [[ -f .pool/ex.claims/e2/exit ]] && break; sleep 1; done
+check "the exclusive job waited for the running one, and the next job waited for it (nothing ran beside it)" python3 -c "
+r=lambda f: float(open(f).read())
+assert r('ex_x.start') >= r('ex_e1.end'), 'x started before e1 ended'
+assert r('ex_e2.start') >= r('ex_x.end'), 'e2 started before x ended'"
+$P stop --pool ex > /dev/null
+for _ in $(seq 1 30); do kill -0 $exr 2>/dev/null || break; sleep 1; done
+
 if (( fails )); then echo "$fails check(s) failed; runner log:"; cat runner.log; exit 1; fi
 echo "all checks passed"
