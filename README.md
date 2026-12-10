@@ -17,6 +17,9 @@ is an atomic `mkdir`). Works with Slurm or without, on NVIDIA (`CUDA_VISIBLE_DEV
 
 ```bash
 git clone https://github.com/Erland366/gpu-pool ~/gpu-pool
+# behind an HTTP proxy that needs it passed explicitly (e.g. a cluster whose ~/.gitconfig names a stale proxy):
+#   git -c http.proxy="${https_proxy:-$HTTPS_PROXY}" -c http.proxyAuthMethod=basic clone https://github.com/Erland366/gpu-pool ~/gpu-pool
+# or over SSH: git clone git@github.com:Erland366/gpu-pool.git ~/gpu-pool
 ~/gpu-pool/install.sh path/to/project          # writes tools/{pool,run,build}.sh and tools/gpu-pool.version
 cd path/to/project && git add tools .gitignore && git commit -m "Add gpu-pool"
 ```
@@ -163,8 +166,10 @@ arguments, commit, dirty flag), the installed package list as `containers/NAME.f
 (`FROZEN_PATH`, default `/opt/locks/frozen.txt`; commit it), and a log in `logs/build_NAME_<time>.log`. The vendor
 suffixes of run.conf apply here too. A `pre_build` function in run.conf may point a name at another recipe (`DEF`),
 image (`SIF`) or package list (`FROZEN_PATH`) and add `BUILD_ARGS` such as `--build-arg CUDA_TAG=cu126`.
-`BUILD_EMPTY_TMP=1` in run.conf binds an empty folder at `/tmp` during the build: a `--fakeroot` build otherwise
-sees the host's `/tmp`, and a recipe could pick up files from it.
+**Private `/tmp` (default):** the recipe gets its own empty `/tmp`, a folder in the build's scratch space that is
+deleted afterwards. A `--fakeroot` build would otherwise show it the node's `/tmp`, so an image could depend on, or
+pick up, whatever lies there. `BUILD_PRIVATE_TMP=0` in run.conf gives the old behaviour (`BUILD_EMPTY_TMP` is the
+earlier name of this setting).
 
 ## Test
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.3.0 (2026-12-10)
+
+- `build.sh` gives every build's recipe its own empty `/tmp` by default (`BUILD_PRIVATE_TMP=1`; `0` = the node's
+  `/tmp`, as before). Replaces v2.2.0's opt-in `BUILD_EMPTY_TMP`, which still works. Checked with two real builds on
+  an MI210 node: wm_vendor_mismatch `base` and triton_ai_compiler `agent-rocm` (57 min) both build; no scratch left.
+- README: how to clone gpu-pool behind a proxy that must be passed to git, or over SSH.
+
 ## v2.2.0 (2026-12-10)
 
 - `pool.sh start --slots N`: a shared runner runs at most N jobs at once (CPU-only `--gpus 0` jobs otherwise all start
