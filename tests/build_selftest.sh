@@ -25,7 +25,7 @@ echo "Bootstrap: docker" > containers/gen-cuda.def
 FAKE_FROZEN=1 "$B" one > out.txt 2>&1; code=$?
 check "build succeeds" test "$code" = 0
 check "it built one.def into one.sif via .partial with --fakeroot" bash -c \
-  "grep -q 'build --fakeroot --force $work/proj/containers/one.sif.partial $work/proj/containers/one.def' '$FAKE_CALLS' && [[ -f containers/one.sif && ! -e containers/one.sif.partial ]]"
+  "grep -qE 'build --fakeroot --force --bind [^ ]*/private-tmp:/tmp $work/proj/containers/one.sif.partial $work/proj/containers/one.def' '$FAKE_CALLS' && [[ -f containers/one.sif && ! -e containers/one.sif.partial ]]"
 check "it wrote the SHA-256 run.sh reads" bash -c "(cd containers && sha256sum -c --quiet one.sif.sha256)"
 check "it wrote the build record" bash -c "grep -q 'recipe=containers/one.def recipe_sha256=' containers/one.sif.build.txt && grep -q 'dirty=0' containers/one.sif.build.txt"
 check "it wrote the package list next to the recipe" bash -c "grep -q 'pkg==1.0' containers/one.frozen.txt"
@@ -50,7 +50,7 @@ RUN_VENDOR=nvidia "$B" one > /dev/null 2>&1
 check "on NVIDIA the suffix applies: one-cuda.def -> one-cuda.sif" test -f containers/one-cuda.sif
 RUN_VENDOR=nvidia "$B" gen-cu126 > /dev/null 2>&1
 check "pre_build maps a name to its recipe and adds build arguments" bash -c \
-  "grep -q 'build --fakeroot --force --build-arg CUDA_TAG=cu126 $work/proj/containers/gen-cu126.sif.partial $work/proj/containers/gen-cuda.def' '$FAKE_CALLS' && [[ -f containers/gen-cu126.sif ]]"
+  "grep -qE 'build --fakeroot --force --bind [^ ]*:/tmp --build-arg CUDA_TAG=cu126 $work/proj/containers/gen-cu126.sif.partial $work/proj/containers/gen-cuda.def' '$FAKE_CALLS' && [[ -f containers/gen-cu126.sif ]]"
 out=$(RUN_VENDOR=nvidia "$B" --print gen-cu128)
 check "--print shows recipe, image and command, and builds nothing" bash -c \
   "[[ '$out' == *'gen-cu128: containers/gen-cuda.def -> containers/gen-cu128.sif'* && '$out' == *'--build-arg CUDA_TAG=cu128'* && ! -e containers/gen-cu128.sif ]]"
@@ -62,9 +62,14 @@ out=$(RUN_VENDOR=amd "$B" --print one)
 check "and AMD keeps apptainer" bash -c "[[ '$out' == *'apptainer build --fakeroot'* ]]"
 out=$(RUN_VENDOR=amd "$B" --print --image one)
 check "build.sh --image NAME works like the positional NAME" bash -c "[[ '$out' == *'one: containers/one.def -> containers/one.sif'* ]]"
-echo 'BUILD_EMPTY_TMP=1' >> containers/run.conf; git -c user.email=t@t -c user.name=t commit -qam emptytmp
 out=$(RUN_VENDOR=amd "$B" --print one)
-check "BUILD_EMPTY_TMP=1 binds an empty folder at /tmp" bash -c "[[ '$out' == *'build --fakeroot --force --bind EMPTY_DIR:/tmp'* ]]"
+check "by default the recipe gets a private /tmp" bash -c "[[ '$out' == *'build --fakeroot --force --bind PRIVATE_TMP:/tmp'* ]]"
+echo 'BUILD_PRIVATE_TMP=0' >> containers/run.conf; git -c user.email=t@t -c user.name=t commit -qam hosttmp
+out=$(RUN_VENDOR=amd "$B" --print one)
+check "BUILD_PRIVATE_TMP=0 lets it see the node's /tmp (no bind)" bash -c "[[ '$out' != *'--bind'* ]]"
+echo 'BUILD_EMPTY_TMP=1' >> containers/run.conf; git -c user.email=t@t -c user.name=t commit -qam oldname
+out=$(RUN_VENDOR=amd "$B" --print one)
+check "the older name BUILD_EMPTY_TMP still works" bash -c "[[ '$out' == *'--bind PRIVATE_TMP:/tmp'* ]]"
 check "a missing recipe is refused" bash -c "! '$B' nope > /dev/null 2>&1"
 if (( fails )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"
