@@ -5,7 +5,8 @@
 #
 # Writes PROJECT_DIR/<dir>/pool.sh (the job queue), <dir>/run.sh (the container launcher), <dir>/build.sh (the
 # image builder) and <dir>/gpu-pool.version naming the gpu-pool commit they came from (it replaces an older
-# pool.sh.version); adds .pool/ and /containers/.build-cache/ to the project's .gitignore. Commit them in the project
+# pool.sh.version); adds .pool/, /containers/.build-cache/, /containers/*.sif.partial and /containers/*.sif.build.txt
+# to the project's .gitignore. Commit them in the project
 # afterwards, so the project's history records which version its jobs ran with.
 #
 # Safe while runners are running: each new file replaces the old one by rename, so a process already reading the old
@@ -60,6 +61,10 @@ mv -f "$dest/gpu-pool.version.tmp.$$" "$dest/gpu-pool.version"
 [[ -f $dest/pool.sh.version ]] && rm -f "$dest/pool.sh.version" && echo "removed the older $dir/pool.sh.version"
 gi="$project/.gitignore"
 grep -qxE '/?\.pool/?' "$gi" 2>/dev/null || { echo '.pool/' >> "$gi"; echo "added .pool/ to $gi"; }
-grep -qxE '/?containers/\.build-cache/?' "$gi" 2>/dev/null || { echo '/containers/.build-cache/' >> "$gi"; echo "added /containers/.build-cache/ to $gi"; }
+for pat in /containers/.build-cache/ '/containers/*.sif.partial' '/containers/*.sif.build.txt'; do
+  # build.sh's download cache, an unfinished build, and the per-image build record (local to that image file, like
+  # the .sif and its .sha256)
+  grep -qxF -e "$pat" -e "${pat#/}" "$gi" 2>/dev/null || { echo "$pat" >> "$gi"; echo "added $pat to $gi"; }
+done
 echo "installed gpu-pool $desc: $dir/pool.sh, $dir/run.sh, $dir/build.sh (version in $dir/gpu-pool.version)"
 echo "next: commit them in the project; restart runners to use the new pool.sh"
