@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.3.1 (2026-12-14)
+
+- `install.sh` also adds `/containers/*.sif.partial` (an unfinished build) and `/containers/*.sif.build.txt` (the
+  per-image build record, local to that image file like the `.sif` and its `.sha256`) to the project's `.gitignore`.
+
 ## v2.3.0 (2026-12-10)
 
 - `build.sh` gives every build's recipe its own empty `/tmp` by default (`BUILD_PRIVATE_TMP=1`; `0` = the node's
