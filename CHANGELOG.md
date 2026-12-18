@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.4.0 (2026-12-18)
+
+Found in a check of all queues on one node (three projects' runners shared it):
+- `pool.sh start` refuses GPUs held by ANY of your `pool.sh run` processes on the node, whatever the project or
+  pool.sh version (it used to see only runners of its own project, so two projects could both own a GPU).
+- `pool.sh submit` refuses `ok:/done:NAME` when NAME is a job only in another pool (it would wait for ever: deps look
+  in the job's own pool), and a bare `--after NAME` that is a job, not a file ("did you mean ok:NAME?"). A dependency
+  not submitted yet only warns.
+- A runner whose queue file disappears exits instead of polling for ever.
+
 ## v2.3.1 (2026-12-14)
 
 - `install.sh` also adds `/containers/*.sif.partial` (an unfinished build) and `/containers/*.sif.build.txt` (the

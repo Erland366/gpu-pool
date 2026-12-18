@@ -3,7 +3,14 @@
 #   bash tests/selftest.sh        (about 1 minute: the runner polls every 20 s when idle)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-work=$(mktemp -d); trap 'touch "$work/.pool/main.stop" 2>/dev/null; rm -rf "$work"' EXIT
+work=$(mktemp -d)
+cleanup() {  # stop every runner this test started before deleting their folders, so none is left behind
+  local f; for f in $(find "$work" -name '*.txt' -path '*/.pool/*' 2>/dev/null); do touch "${f%.txt}.stop"; done
+  for _ in $(seq 1 30); do pgrep -f "pool.sh run" | while read -r p; do [[ $(readlink /proc/$p/cwd 2>/dev/null) == "$work"* ]] && echo x; done | grep -q x || break; sleep 1; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+export POOL_SCAN_ROOT="$work"   # node-wide runner check: only this test's runners count, not real ones on the node
 cd "$work"
 P="bash $here/pool.sh"
 fails=0
@@ -171,6 +178,35 @@ assert r('ex_x.start') >= r('ex_e1.end'), 'x started before e1 ended'
 assert r('ex_e2.start') >= r('ex_x.end'), 'e2 started before x ended'"
 $P stop --pool ex > /dev/null
 for _ in $(seq 1 30); do kill -0 $exr 2>/dev/null || break; sleep 1; done
+
+# start: a runner of ANOTHER project on the node also holds its GPUs
+mkdir -p "$work/proj/other" && (cd "$work/proj/other" && HB_EVERY=1 $P start --gpus 4 --pool o > /dev/null)
+out=$($P start --gpus 4 --pool q 2>&1)
+check "start refuses a GPU held by another project's runner, naming it" bash -c "[[ '$out' == *'GPU 4 is held by another runner'*'proj/other'* ]]"
+check "a free GPU still starts" bash -c "HB_EVERY=1 $P start --gpus 3 --pool q | grep -q 'runner started'"
+$P stop --pool q > /dev/null; (cd "$work/proj/other" && $P stop --pool o > /dev/null)
+for _ in $(seq 1 40); do
+  $P runners --pool q | grep -q 'no runners' && (cd "$work/proj/other" && $P runners --pool o) | grep -q 'no runners' && break; sleep 1
+done
+
+# submit: dependency mistakes
+$P submit --pool da --name jA --gpus 0 -- 'true' > /dev/null
+out=$($P submit --pool db --name jB --gpus 0 --after ok:jA -- 'true' 2>&1); code=$?
+printf '%s\n' "$out" > dep_err.txt
+check "submit refuses ok:NAME when NAME is only in another pool" bash -c "[[ $code != 0 ]] && grep -qF 'job jA is in pool(s) da, not in pool db' dep_err.txt && ! $P status --pool db | grep -q '^jB '"
+out=$($P submit --pool da --name jC --gpus 0 --after jA -- 'true' 2>&1); code=$?
+check "submit refuses a bare --after NAME that is a job: did you mean ok:NAME?" bash -c "[[ $code != 0 && '$out' == *'did you mean ok:jA'* ]]"
+out=$($P submit --pool da --name jD --gpus 0 --after ok:later -- 'true' 2>&1); code=$?
+check "a dependency not submitted yet only warns, and the job is queued" bash -c "[[ $code == 0 && '$out' == *'no job later in pool da yet'* ]] && $P status --pool da | grep -q '^jD '"
+touch somefile
+check "a real file dependency is accepted silently" bash -c "[[ -z \$($P submit --pool da --name jE --gpus 0 --after somefile -- 'true' 2>&1 | grep -v '^submitted') ]]"
+
+# a runner whose queue disappears exits instead of polling for ever
+mkdir -p "$work/gone" && (cd "$work/gone" && HB_EVERY=1 $P start --gpus 2 --pool g > /dev/null)
+gp=$(cd "$work/gone" && $P runners --pool g | awk '{print $8}')
+rm -rf "$work/gone/.pool"
+for _ in $(seq 1 30); do kill -0 "$gp" 2>/dev/null || break; sleep 1; done
+check "a runner exits when its queue folder is deleted" bash -c "[[ -n '$gp' ]] && ! kill -0 '$gp' 2>/dev/null"
 
 if (( fails )); then echo "$fails check(s) failed; runner log:"; cat runner.log; exit 1; fi
 echo "all checks passed"

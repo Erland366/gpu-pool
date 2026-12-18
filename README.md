@@ -47,7 +47,8 @@ HB_STALE=180              # seconds without a heartbeat after which a claimed jo
 ```bash
 # 1. start a runner that owns some GPUs (on the GPU node itself, or add --node NODE to start it there over ssh).
 #    It is SHARED: jobs run side by side, each on exactly the GPUs it asked for. start detaches the runner, picks
-#    its log name, and refuses GPUs another live runner holds or that rocm-smi / nvidia-smi shows busy.
+#    its log name, and refuses GPUs held by any of your runners on the node (whatever its project or pool.sh
+#    version) or that rocm-smi / nvidia-smi shows busy.
 bash tools/pool.sh start --gpus 0,1,2,3
 bash tools/pool.sh start --gpus 4,5,6,7 --pool serve --slots 5    # at most 5 jobs at once (CPU-only ones included)
 bash tools/pool.sh runners         # live runners: node, pool, GPUs, shared/whole, pid, since
@@ -79,6 +80,10 @@ Every command takes `--pool NAME` to use another queue (default `main`), e.g. a 
 `submit -g 2 -a ok:smoke [-p POOL] NAME 'COMMAND'`, `status POOL`.
 
 ## Things to know
+
+- **Dependencies stay inside one pool.** `ok:NAME` and `done:NAME` look only in the job's own pool; `submit` refuses
+  one that names a job found only in another pool, and a bare `--after NAME` that names a job rather than a file
+  ("did you mean ok:NAME?"). To chain across pools, wait for a file the other job writes (`--after PATH`).
 
 - **Dependencies:** `ok:NAME` waits for NAME to succeed (if it fails, the job is `blocked` until NAME is requeued
   and succeeds); `done:NAME` waits for NAME to finish either way; a path or glob waits for that file. A short smoke
