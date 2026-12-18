@@ -8,7 +8,8 @@
 #   tools/run.sh --clean ...        refuse to run with uncommitted changes (e.g. for reference runs)
 #
 # Run from anywhere inside the project: its git root is the project. A copy without .git (code shipped as files)
-# also works: the project is the folder above tools/, and the commit and dirty flag come from RUN_GIT_COMMIT and
+# also works: the project is the folder above tools/ (or the current folder, for the gpu-run command), and the commit
+# and dirty flag come from RUN_GIT_COMMIT and
 # RUN_GIT_DIRTY (recorded as "unknown" when unset). IMAGE names IMAGE_DIR/IMAGE<suffix>.sif;
 # the suffix is IMAGE_SUFFIX_AMD or IMAGE_SUFFIX_NVIDIA from the project's settings. What it does:
 #   - vendor: AMD if /dev/kfd exists, NVIDIA if nvidia-smi works (RUN_VENDOR=amd|nvidia overrides);
@@ -64,7 +65,11 @@ if [[ -z $IMAGE && $# -ge 1 ]]; then IMAGE=$1; shift; [[ ${1:-} == -- ]] && shif
 [[ $log =~ ^[A-Za-z0-9._+-]+$ ]] || die "--log NAME must be letters, digits, . _ + -"
 
 if REPO=$(git rev-parse --show-toplevel 2>/dev/null); then has_git=1
-else has_git=0; REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); fi
+else
+  has_git=0; here=$(dirname "$(readlink -f "$0")")
+  if [[ $(basename "$here") == tools ]]; then REPO=$(dirname "$here"); else REPO=$PWD; fi   # project copy / uv tool
+fi
+gp_version=${GPU_POOL_VERSION:-$(cut -d' ' -f3 "$(dirname "$(readlink -f "$0")")/gpu-pool.version" 2>/dev/null || true)}
 if [[ -n ${RUN_VENDOR:-} ]]; then VENDOR=$RUN_VENDOR
 elif [[ -e /dev/kfd ]]; then VENDOR=amd
 elif command -v nvidia-smi > /dev/null && smi -L > /dev/null; then VENDOR=nvidia
@@ -155,7 +160,7 @@ cmd=("$RUNTIME" exec "${flags[@]}" "${envs[@]}" --pwd "${CONTAINER_PWD:-$REPO}" 
 
 if (( print )); then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 echo "log: ${logfile#"$REPO"/}" >&2
-{ echo "# $(date -Is) host=$(hostname -s) vendor=$VENDOR gpu=$gpu device=$device image=$IMAGE image_sha256=$image_sha256 commit=$commit dirty=$dirty job=${job:-none}"
+{ echo "# $(date -Is) host=$(hostname -s) vendor=$VENDOR gpu=$gpu device=$device image=$IMAGE image_sha256=$image_sha256 commit=$commit dirty=$dirty job=${job:-none} gpu_pool=${gp_version:-unknown}"
   [[ -n ${gpu_info:-} ]] && echo "# $gpu_info"
   printf '# %q ' "${cmd[@]}"; echo; } > "$logfile"
 set +e

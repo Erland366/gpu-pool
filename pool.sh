@@ -3,8 +3,10 @@
 # taking jobs from a plain text file until told to stop, so GPUs stay busy after you log out. Plain bash, no daemon,
 # no database; several runners on several nodes can share one queue on a shared filesystem.
 #
-# Run every command from the project root (the folder that holds .pool/). --pool NAME picks a queue (default
-# "main"); older positional forms (pool.sh status POOL, submit -g N -a AFTER NAME 'CMD') still work.
+# Installed as a uv tool, the command is `gpu-pool` and its queue lives in $GPU_POOL_HOME (default ~/.gpu-pool),
+# shared by every project: a job runs in the folder it was submitted from. As a project copy (tools/pool.sh), run it
+# from the project root and the queue is the project's own .pool/. --pool NAME picks a queue (default "main");
+# older positional forms (pool.sh status POOL, submit -g N -a AFTER NAME 'CMD') still work.
 #
 #   pool.sh start --gpus 0,1,2,3 [--pool P] [--whole] [--slots N] [--node NODE] [--force]
 #         start a runner that owns these GPUs, detached (setsid); log in .pool/runners/POOL_HOST_gLIST.log; with
@@ -186,6 +188,15 @@ submit)
       esac
     done
   fi
+  if [[ $POOL_DIR != .pool ]]; then
+    # a shared queue (not the project's own .pool): the job runs in the folder it was submitted from, and a file
+    # dependency means that file wherever the runner is
+    cmd="cd $(printf %q "$PWD") && $cmd"
+    if [[ $after != - ]]; then
+      a2=""; for c in ${after//,/ }; do [[ $c == ok:* || $c == done:* || $c == /* ]] || c="$PWD/$c"; a2+="${a2:+,}$c"; done
+      after=$a2
+    fi
+  fi
   mkdir -p "$POOL_DIR"; touch "$POOL_DIR/$pool.txt"
   if jobs_of "$pool" | awk '{print $1}' | grep -qxF "$name"; then echo "error: $name is already in pool $pool"; exit 1; fi
   printf '%s %s %s %s\n' "$name" "$gpus$exclusive" "$after" "$cmd" >> "$POOL_DIR/$pool.txt"
@@ -269,7 +280,7 @@ start)
   [[ $gpus =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "error: GPU_LIST must be like 0 or 0,1,2,3"; exit 2; }
   self=$(readlink -f "$0")
   if [[ -n $node && $node != "$(hostname)" && $node != "$(hostname -s)" ]]; then
-    exec ssh -o BatchMode=yes "$node" "cd $(printf %q "$PWD") && bash $(printf %q "$self") start $gpus $pool $( (( force )) && echo --force) $share $slots"
+    exec ssh -o BatchMode=yes "$node" "cd $(printf %q "$PWD") && POOL_DIR=$(printf %q "$POOL_DIR") GPU_POOL_VERSION=$(printf %q "${GPU_POOL_VERSION:-}") bash $(printf %q "$self") start $gpus $pool $( (( force )) && echo --force) $share $slots"
   fi
   host=$(hostname -s)
   if (( ! force )); then

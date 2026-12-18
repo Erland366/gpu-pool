@@ -13,70 +13,72 @@ project, so runners on several nodes of a shared filesystem can share it, and a 
 is an atomic `mkdir`). Works with Slurm or without, on NVIDIA (`CUDA_VISIBLE_DEVICES`) and AMD
 (`HIP_VISIBLE_DEVICES`).
 
-## Install into a project (a pinned copy)
+## Install (once per machine, as a uv tool)
 
 ```bash
-git clone https://github.com/Erland366/gpu-pool ~/gpu-pool
-# behind an HTTP proxy that needs it passed explicitly (e.g. a cluster whose ~/.gitconfig names a stale proxy):
-#   git -c http.proxy="${https_proxy:-$HTTPS_PROXY}" -c http.proxyAuthMethod=basic clone https://github.com/Erland366/gpu-pool ~/gpu-pool
-# or over SSH: git clone git@github.com:Erland366/gpu-pool.git ~/gpu-pool
-~/gpu-pool/install.sh path/to/project          # writes tools/{pool,run,build}.sh and tools/gpu-pool.version
-cd path/to/project && git add tools .gitignore && git commit -m "Add gpu-pool"
+uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.0.tar.gz   # or git+https://...@v2.5.0
+uv tool upgrade gpu-pool        # later: update (restart runners when they are idle to use the new pool.sh)
+gpu-pool                        # prints the full reference
 ```
 
-Each project keeps its own copies, plus `gpu-pool.version` naming the gpu-pool commit they came from, committed with
-the project. So an update reaches one project at a time, never a queue running elsewhere, and a project's history
-records which version ran its jobs.
+This gives three commands, the same tools as the scripts in this repository:
 
-**Update:** `git -C ~/gpu-pool pull && ~/gpu-pool/install.sh path/to/project`, then commit. The new file replaces
-the old one by rename, so runners already running keep the old version safely; they use the new one after a
-restart (`pool.sh stop`, then start them again). `install.sh` refuses to overwrite a copy with local edits
-(`--force` to overwrite) and refuses to run from a gpu-pool checkout with uncommitted changes.
+| Command | Script | What |
+|---|---|---|
+| `gpu-pool` | `pool.sh` | the job queue |
+| `gpu-run` | `run.sh` | run a command in one of the current project's images |
+| `gpu-build` | `build.sh` | build the current project's images |
 
-**Project settings** (optional) go in `.pool/config.sh`, which is not committed:
+**One queue for every project.** `gpu-pool` keeps its queue in `$GPU_POOL_HOME` (default `~/.gpu-pool`), not in the
+project: start the runners once per allocation, then submit from any project folder. A job runs in the folder it was
+submitted from, so `cd project && gpu-pool submit ...` is all a project needs. Put per-project setup (a venv, module
+loads) in the job's command, e.g. `-- 'source .venv/bin/activate && python train.py'` or `-- 'uv run train.py'`.
+`gpu-run` and `gpu-build` work on the project you are in (its git root), with its `containers/run.conf`.
 
-```bash
-SETUP="source env.sh"     # run in each job's shell before its command (conda env, modules, exports)
-LOG_DIR=.pool/logs        # where each job's log, NAME_<UTC time>.log, goes
-STALL=2400                # seconds of log silence that `watch` reports as a stall
-HB_STALE=180              # seconds without a heartbeat after which a claimed job counts as orphaned
-```
+Every run's log (`gpu-run`) records the gpu-pool version that ran it (`gpu_pool=2.5.0`).
 
-## Use it (from the project root)
+### Older setup: a pinned copy inside a project
+
+`./install.sh PROJECT_DIR` copies the three scripts into `PROJECT_DIR/tools/` with `tools/gpu-pool.version`; such a
+project keeps its own queue in `.pool/` and is used as `tools/pool.sh ...` from the project root. To move a project
+to the uv tool: let its runners finish (`tools/pool.sh stop`), then use `gpu-pool` / `gpu-run` / `gpu-build`
+instead of `tools/pool.sh` / `tools/run.sh` / `tools/build.sh` in its wrappers and docs, and delete `tools/`.
+
+## Use it
 
 ```bash
 # 1. start a runner that owns some GPUs (on the GPU node itself, or add --node NODE to start it there over ssh).
 #    It is SHARED: jobs run side by side, each on exactly the GPUs it asked for. start detaches the runner, picks
 #    its log name, and refuses GPUs held by any of your runners on the node (whatever its project or pool.sh
 #    version) or that rocm-smi / nvidia-smi shows busy.
-bash tools/pool.sh start --gpus 0,1,2,3
-bash tools/pool.sh start --gpus 4,5,6,7 --pool serve --slots 5    # at most 5 jobs at once (CPU-only ones included)
-bash tools/pool.sh runners         # live runners: node, pool, GPUs, shared/whole, pid, since
+gpu-pool start --gpus 0,1,2,3
+gpu-pool start --gpus 4,5,6,7 --pool serve --slots 5    # at most 5 jobs at once (CPU-only ones included)
+gpu-pool runners         # live runners: node, pool, GPUs, shared/whole, pid, since
 
 # 2. submit jobs. --gpus N = HOW MANY GPUs THE JOB GETS (default 1). The job finds them in $CUDA_VISIBLE_DEVICES
 #    (= $HIP_VISIBLE_DEVICES); never write GPU numbers into the command. A job that spreads over several GPUs
 #    must ask for all of them.
-bash tools/pool.sh submit --name smoke  --gpus 1 -- 'python train.py --lr 1e-5 --max-steps 5'
-bash tools/pool.sh submit --name lr1e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 1e-5'
-bash tools/pool.sh submit --name lr2e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 2e-5'
-bash tools/pool.sh submit --name plot   --gpus 0 --after ok:lr1e-5,ok:lr2e-5 -- 'python plot.py'
-bash tools/pool.sh submit --name timing --gpus 1 --exclusive -- 'python bench.py'   # runs alone on its runner
+gpu-pool submit --name smoke  --gpus 1 -- 'python train.py --lr 1e-5 --max-steps 5'
+gpu-pool submit --name lr1e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 1e-5'
+gpu-pool submit --name lr2e-5 --gpus 2 --after ok:smoke -- 'torchrun --nproc-per-node 2 train.py --lr 2e-5'
+gpu-pool submit --name plot   --gpus 0 --after ok:lr1e-5,ok:lr2e-5 -- 'python plot.py'
+gpu-pool submit --name timing --gpus 1 --exclusive -- 'python bench.py'   # runs alone on its runner
 
 # 3. check
-bash tools/pool.sh status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
-bash tools/pool.sh watch 600       # returns at a failure, a stalled log, all done, or after 600 s
-tail -f "$(bash tools/pool.sh log lr1e-5)"   # each run of a job has its own .pool/logs/NAME_<UTC time>.log
+gpu-pool status          # queued / waiting / blocked / RUNNING / ORPHANED / done exit N
+gpu-pool watch 600       # returns at a failure, a stalled log, all done, or after 600 s
+tail -f "$(gpu-pool log lr1e-5)"   # each run of a job has its own .pool/logs/NAME_<UTC time>.log
 cat .pool/main.events              # every start and end with its node and GPUs
 
 # 4. fix things
-bash tools/pool.sh requeue lr2e-5          # run a finished or failed job again (old log kept)
-bash tools/pool.sh requeue --dead lr2e-5   # free a job left ORPHANED when its allocation ended
-bash tools/pool.sh remove plot             # drop a job that has not started
-bash tools/pool.sh stop                    # runners take no new job and exit once their jobs end; `unstop` to undo
+gpu-pool requeue lr2e-5          # run a finished or failed job again (old log kept)
+gpu-pool requeue --dead lr2e-5   # free a job left ORPHANED when its allocation ended
+gpu-pool remove plot             # drop a job that has not started
+gpu-pool stop                    # runners take no new job and exit once their jobs end; `unstop` to undo
 ```
 
 Every command takes `--pool NAME` to use another queue (default `main`), e.g. a separate queue for big jobs.
-`bash tools/pool.sh` with no arguments prints the full reference. Older forms still work: `start 0,1,2,3 [POOL]`,
+`gpu-pool` with no arguments prints the full reference. Older forms still work: `start 0,1,2,3 [POOL]`,
 `submit -g 2 -a ok:smoke [-p POOL] NAME 'COMMAND'`, `status POOL`.
 
 ## Things to know
@@ -115,9 +117,9 @@ Every command takes `--pool NAME` to use another queue (default `main`), e.g. a 
 ## run.sh: the container launcher
 
 ```bash
-tools/run.sh --gpu N --log NAME --image IMAGE -- COMMAND [ARGS...]
-tools/run.sh --print ...                                   # show the container command, run nothing
-tools/run.sh --clean ...                                   # refuse to run with uncommitted changes
+gpu-run --gpu N --log NAME --image IMAGE -- COMMAND [ARGS...]
+gpu-run --print ...                                   # show the container command, run nothing
+gpu-run --clean ...                                   # refuse to run with uncommitted changes
 ```
 
 Runs COMMAND in `containers/IMAGE.sif` (one of the project's own images) on one GPU, the same way on AMD and
@@ -141,27 +143,27 @@ NVIDIA nodes. The older form without `--image`/`--` (`run.sh --gpu N --log NAME 
   and `RUN_GIT_DIRTY`, recorded as `unknown` when unset (`--clean` then refuses).
 
 **Slurm batch jobs** (e.g. a cluster without a long-lived allocation): the `.sbatch` file holds only the `#SBATCH`
-header and the run itself, `tools/run.sh --gpu 0 --log NAME IMAGE command...`; `--gpu 0` is the first GPU of the
+header and the run itself, `gpu-run --gpu 0 --log NAME IMAGE command...`; `--gpu 0` is the first GPU of the
 job (an index into `$CUDA_VISIBLE_DEVICES`). Keep shell monitoring out of the `.sbatch` file; some clusters'
 submit filters reject scripts that look like monitoring.
 
 Project settings go in `containers/run.conf` (bash, committed): image suffix per vendor, the runtime per vendor
 (`RUNTIME_AMD`, `RUNTIME_NVIDIA`; pin it so a newly installed runtime never changes a reference run), `--rocm` on or off,
 private HOME and /tmp per vendor, the starting folder inside the container (`CONTAINER_PWD`), `ENV`, `BINDS`, `EXTRA_FLAGS`, and a
-`pre_run` function for anything else (a per-run cache folder, an image-specific path). `tools/run.sh --help` lists
+`pre_run` function for anything else (a per-run cache folder, an image-specific path). `gpu-run --help` lists
 them all. A project wrapper such as `bin/<project>` usually just turns `SCRIPT ARGS` into
-`tools/run.sh --gpu N --log NAME --image IMAGE -- python SCRIPT ARGS`.
+`gpu-run --gpu N --log NAME --image IMAGE -- python SCRIPT ARGS`.
 
-In a pool job, use the GPUs the job was given: a `--gpus 1` job runs `tools/run.sh --gpu $CUDA_VISIBLE_DEVICES ...`;
+In a pool job, use the GPUs the job was given: a `--gpus 1` job runs `gpu-run --gpu $CUDA_VISIBLE_DEVICES ...`;
 a job with more GPUs hands `$CUDA_VISIBLE_DEVICES` to something that spreads work over them (one run.sh call per
 GPU). run.sh itself runs one command on one GPU.
 
 ## build.sh: the image builder
 
 ```bash
-tools/build.sh --image NAME [--image NAME2 ...]   # containers/NAME.def -> containers/NAME.sif, in the order given
-tools/build.sh --force --image NAME               # replace an existing image (refused otherwise)
-tools/build.sh --print --image NAME               # show recipe, image and build command; build nothing
+gpu-build --image NAME [--image NAME2 ...]   # containers/NAME.def -> containers/NAME.sif, in the order given
+gpu-build --force --image NAME               # replace an existing image (refused otherwise)
+gpu-build --print --image NAME               # show recipe, image and build command; build nothing
 ```
 
 On every project the same steps: `--fakeroot` with temporary files in RAM (`/dev/shm`, else node-local `/tmp`;

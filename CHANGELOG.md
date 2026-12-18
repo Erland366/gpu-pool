@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5.0 (2026-12-18)
+
+- **Installable as a uv tool** (`uv tool install ...`): commands `gpu-pool`, `gpu-run`, `gpu-build`, the same tools as
+  `pool.sh`, `run.sh`, `build.sh`, which the package ships unchanged in form.
+- **One queue for every project**: `gpu-pool` keeps its queue in `$GPU_POOL_HOME` (default `~/.gpu-pool`); a job runs
+  in the folder it was submitted from, and a file dependency is stored as a full path. Project copies
+  (`tools/pool.sh`, queue in `.pool/`) behave as before.
+- `run.sh` writes the gpu-pool version into every log (`gpu_pool=...`); outside git, `gpu-run` takes the current
+  folder as the project.
+- `pool.sh start --node` passes the queue folder over ssh.
+
 ## v2.4.0 (2026-12-18)
 
 Found in a check of all queues on one node (three projects' runners shared it):
