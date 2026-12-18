@@ -41,6 +41,19 @@ uv tool upgrade gpu-pool        # later: update (restart runners when they are i
 gpu-pool                        # prints the full reference
 ```
 
+**Where it installs.** By default uv puts the tool under `~/.local`. On a cluster where `$HOME` must not be used, or
+is not visible on compute nodes, install it on a shared filesystem instead and put its `bin` on the jobs' `PATH`:
+
+```bash
+export UV_TOOL_DIR=/shared/me/uv/tools UV_TOOL_BIN_DIR=/shared/me/uv/bin UV_CACHE_DIR=/shared/me/uv/cache \
+       UV_PYTHON_INSTALL_DIR=/shared/me/uv/python
+uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.0.tar.gz
+export PATH=/shared/me/uv/bin:$PATH     # before sbatch (it passes this environment to the job), or in the .sbatch file
+```
+
+**With a batch scheduler (Slurm `sbatch`) and no long allocation**, the scheduler is the queue: each `.sbatch` job just
+calls `gpu-run` (and `gpu-build` when an image is missing); `gpu-pool` is for nodes you hold for a while.
+
 This gives three commands, the same tools as the scripts in this repository:
 
 | Command | Script | What |
