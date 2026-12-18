@@ -13,6 +13,26 @@ project, so runners on several nodes of a shared filesystem can share it, and a 
 is an atomic `mkdir`). Works with Slurm or without, on NVIDIA (`CUDA_VISIBLE_DEVICES`) and AMD
 (`HIP_VISIBLE_DEVICES`).
 
+## Requirements
+
+- **Linux and bash** (4.4 or later). The tools use `/proc`, `setsid`, `pgrep`, atomic `mkdir` claims,
+  `timeout` and GNU `stat`/`date`; they are not meant for macOS.
+- **[uv](https://docs.astral.sh/uv/)** to install the commands (or `install.sh` to copy the scripts into a project).
+- **A shared filesystem** if runners on several nodes are to serve one queue (any node that sees the queue folder
+  can run its jobs). One node needs nothing shared.
+- **GPUs:** AMD (`/dev/kfd`, `rocm-smi`) or NVIDIA (`nvidia-smi`). `rocm-smi` / `nvidia-smi` are used for the
+  busy-GPU checks and, on NVIDIA, to map a job's GPU to its UUID and refuse faulty GPUs.
+- **Containers (`gpu-run`, `gpu-build`):** Apptainer or Singularity, with `--fakeroot` for builds. Docker, Podman
+  and Enroot are not supported. `gpu-pool` itself runs any command, with or without containers.
+- **Slurm is optional.** Runners run on whatever node they are started on; inside a Slurm allocation the job ID is
+  recorded in the logs.
+- **One queue per user by default** (`~/.gpu-pool`). On an account shared by several people, give each their own
+  `GPU_POOL_HOME`.
+
+## License
+
+MIT (see `LICENSE`).
+
 ## Install (once per machine, as a uv tool)
 
 ```bash
