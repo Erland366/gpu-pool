@@ -28,19 +28,39 @@
 # function pre_build (with NAME, VENDOR, REPO set) that may set DEF (the recipe), SIF (the image), FROZEN_PATH and
 # add to BUILD_ARGS (e.g. --build-arg CUDA_TAG=cu126).
 set -euo pipefail
+N=${GPU_POOL_NAME:-$(basename "$0")}
+short_help() { cat <<EOF
+$N: build this project's container images.
+
+Usage: $N --image NAME [--image NAME2 ...] [options]
+
+  --image NAME     build containers/NAME.def into containers/NAME.sif (in the order given)
+  --force          replace an image that already exists
+  --print          show what would be built and how; build nothing
+
+Each build writes NAME.sif.sha256, a build record NAME.sif.build.txt, a log in logs/ and,
+if the image has one, its package list containers/NAME.frozen.txt (commit that).
+Project settings are in containers/run.conf.
+
+Example: $N --image base --image diffusers
+
+Full reference: $N --help-all
+EOF
+}
 force=0 print=0 names=()
 while (( $# )); do
   case $1 in
     --force) force=1; shift ;;
     --print) print=1; shift ;;
     --image) names+=("${2:?--image needs a name}"); shift 2 ;;
-    -h|--help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 0 ;;
+    -h|--help) short_help; exit 0 ;;
+    --help-all) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; exit 2 ;;
     *) names+=("$1"); shift ;;
   esac
 done
 die() { echo "error: $*" >&2; exit 1; }
-(( ${#names[@]} )) || { awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2; }
+(( ${#names[@]} )) || { short_help >&2; exit 2; }
 
 REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git checkout"
 if [[ -n ${RUN_VENDOR:-} ]]; then VENDOR=$RUN_VENDOR

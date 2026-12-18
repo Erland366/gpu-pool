@@ -25,7 +25,10 @@ export PATH="$work/bin:$work/fake:$PATH" GPU_POOL_HOME="$work/q" POOL_SCAN_ROOT=
 unset POOL_DIR
 
 check "the three commands are installed" bash -c "command -v gpu-pool && command -v gpu-run && command -v gpu-build" > /dev/null
-check "gpu-pool prints its reference" bash -c "gpu-pool 2>&1 | grep -q 'Installed as a uv tool'"
+check "gpu-pool --help is the short overview, under its own name" bash -c "gpu-pool --help | head -1 | grep -q '^gpu-pool: a GPU job queue' && [[ \$(gpu-pool --help | wc -l) -lt 35 ]]"
+check "gpu-pool submit --help explains --gpus" bash -c "gpu-pool submit --help | grep -q 'how many GPUs the job gets'"
+check "gpu-pool help all is the full reference" bash -c "gpu-pool help all | grep -q 'Installed as a uv tool'"
+check "gpu-run --help and gpu-build --help are short, under their own names" bash -c "gpu-run --help | head -1 | grep -q '^gpu-run:' && gpu-build --help | head -1 | grep -q '^gpu-build:'"
 mkdir -p "$work/projA" "$work/projB"
 (cd "$work/projA" && gpu-pool submit --name a --gpus 0 -- 'pwd > where.txt' > /dev/null)
 (cd "$work/projB" && touch ready && gpu-pool submit --name b --gpus 0 --after ok:a,ready -- 'pwd > where.txt' > /dev/null)

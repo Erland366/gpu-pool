@@ -1,6 +1,6 @@
 [project]
 name = "gpu-pool"
-version = "2.5.0"
+version = "2.5.1"
 description = "GPU job queue, container launcher and image builder for Slurm GPU nodes (AMD and NVIDIA), as three bash tools"
 readme = "README.md"
 license = { text = "MIT" }

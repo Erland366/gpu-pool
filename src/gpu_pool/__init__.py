@@ -25,7 +25,7 @@ def _exec(script, env_extra=None):
 
 
 def pool():
-    env = {}
+    env = {"GPU_POOL_NAME": "gpu-pool"}
     if not os.environ.get("POOL_DIR"):
         home = os.environ.get("GPU_POOL_HOME") or os.path.join(os.path.expanduser("~"), ".gpu-pool")
         env["POOL_DIR"] = os.path.abspath(home)
@@ -33,8 +33,8 @@ def pool():
 
 
 def run():
-    _exec("run.sh")
+    _exec("run.sh", {"GPU_POOL_NAME": "gpu-run"})
 
 
 def build():
-    _exec("build.sh")
+    _exec("build.sh", {"GPU_POOL_NAME": "gpu-build"})

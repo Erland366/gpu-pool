@@ -68,6 +68,148 @@ SETUP="" LOG_DIR="$POOL_DIR/logs" STALL=2400 HB_STALE=180
 [[ -f $POOL_DIR/config.sh ]] && source "$POOL_DIR/config.sh"
 HB_EVERY=${HB_EVERY:-30}; (( HB_STALE < 3 * HB_EVERY )) && HB_STALE=$(( 3 * HB_EVERY ))  # never call a live job orphaned
 mode=${1:-}; shift || true
+N=${GPU_POOL_NAME:-$(basename "$0")}
+show_help() {  # [TOPIC]: overview, one command's help, or "all" (the full reference in this file's header)
+  case ${1:-} in
+    ""|overview) cat <<EOF
+$N: a GPU job queue shared by all your projects.
+
+Usage: $N <command> [options]        $N <command> --help   for details
+
+Runners (on the GPU node)
+  start --gpus 0,1,2,3     start a runner that owns these GPUs and runs queued jobs
+  runners                  list the runners that are running
+  stop                     runners finish their running jobs, then exit
+
+Jobs (from your project's folder)
+  submit --name N --gpus K -- 'COMMAND'   queue a job; it runs in this folder on K GPUs
+  status                   list jobs and their state
+  log NAME                 print the path of a job's log
+  watch SECONDS            wait until a job fails or everything is done
+  requeue NAME             run a finished or failed job again
+  remove NAME              drop a job that has not started
+
+Every command takes --pool NAME to use another queue (default: main).
+
+Examples
+  $N start --gpus 0,1
+  $N submit --name smoke --gpus 1 -- 'python train.py --steps 5'
+  $N submit --name full  --gpus 2 --after ok:smoke -- 'python train.py'
+  $N status
+  tail -f "\$($N log full)"
+
+Full reference: $N help all
+EOF
+    ;;
+    start) cat <<EOF
+$N start --gpus LIST [options]
+
+Start a runner on this node that owns the GPUs in LIST and runs queued jobs on them.
+It runs in the background and keeps going after you log out.
+
+  --gpus 0,1,2,3   the GPUs this runner owns (required)
+  --pool NAME      the queue it serves (default: main)
+  --whole          one job at a time, holding all its GPUs (default: jobs share the GPUs,
+                   each getting exactly the number it asked for)
+  --slots N        at most N jobs at once (counts CPU-only jobs too)
+  --node NODE      start it on another node, over ssh
+  --force          skip the checks below
+
+It refuses GPUs that another runner of yours on this node already owns (any project),
+or that rocm-smi / nvidia-smi shows busy.
+
+Example: $N start --gpus 0,1,2,3
+EOF
+    ;;
+    submit) cat <<EOF
+$N submit --name NAME --gpus N [options] -- 'COMMAND'
+
+Queue a job. It runs in the folder you submit from, on N GPUs. The job finds its GPUs in
+\$CUDA_VISIBLE_DEVICES (same as \$HIP_VISIBLE_DEVICES); never write GPU numbers in COMMAND.
+
+  --name NAME      job name: letters, digits, . _ + -  (unique in the queue)
+  --gpus N         how many GPUs the job gets (default 1; 0 = CPU only)
+  --after COND     wait until COND is true; separate several with commas:
+                     ok:NAME     job NAME finished successfully
+                     done:NAME   job NAME finished (any exit code)
+                     PATH        this file exists
+  --exclusive      run alone on its runner: nothing else starts beside it
+  --pool NAME      the queue (default: main)
+
+COMMAND is one line; put longer work in a script.
+
+Examples
+  $N submit --name smoke --gpus 1 -- 'python train.py --steps 5'
+  $N submit --name full  --gpus 4 --after ok:smoke -- 'python train.py'
+EOF
+    ;;
+    status) cat <<EOF
+$N status [--pool NAME]
+
+One line per job: queued, waiting (for --after), blocked (a dependency failed), RUNNING,
+ORPHANED (its runner died), or done with its exit code.
+EOF
+    ;;
+    runners) cat <<EOF
+$N runners [--pool NAME]
+
+The runners that are running: node, queue, GPUs, shared or whole, process ID, start time.
+A runner that stopped without cleaning up is flagged DEAD?.
+EOF
+    ;;
+    log) cat <<EOF
+$N log NAME [--pool NAME]
+
+Print the path of the job's latest log, e.g.  tail -f "\$($N log NAME)"
+Every run of a job has its own log, named NAME_<UTC time>.log.
+EOF
+    ;;
+    watch) cat <<EOF
+$N watch SECONDS [--pool NAME]
+
+Wait, and return at the first of: a job failed (its last log lines are shown), a running
+job's log went silent too long, every job is done, or SECONDS passed.
+EOF
+    ;;
+    requeue) cat <<EOF
+$N requeue NAME [--pool NAME] [--dead | --force]
+
+Run a finished or failed job again (its old log is kept).
+  --dead    also free a job left ORPHANED when its runner died (e.g. the allocation ended)
+  --force   skip every check
+EOF
+    ;;
+    remove) cat <<EOF
+$N remove NAME [--pool NAME]
+
+Drop a job that has not started yet.
+EOF
+    ;;
+    stop|unstop) cat <<EOF
+$N stop [--pool NAME]      runners take no new job, and exit once their running jobs end
+$N unstop [--pool NAME]    undo stop, so runners can be started again
+EOF
+    ;;
+    run) cat <<EOF
+$N run GPU_LIST [POOL] [--whole] [--slots N]
+
+The runner loop itself, used by "$N start". Start runners with "$N start" instead.
+EOF
+    ;;
+    all) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0" ;;
+    *) echo "error: no help for '$1'; commands: start runners stop submit status log watch requeue remove" >&2; return 2 ;;
+  esac
+}
+COMMANDS=" submit status watch requeue remove log stop unstop start runners run "
+case $mode in
+  ""|-h|--help) show_help; exit 0 ;;
+  help) show_help "${1:-}"; exit $? ;;
+esac
+if [[ $COMMANDS == *" $mode "* ]]; then
+  for a in "$@"; do [[ $a == -- ]] && break; [[ $a == -h || $a == --help ]] && { show_help "$mode"; exit 0; }; done
+else
+  echo "error: unknown command '$mode'" >&2; echo >&2; show_help >&2; exit 2
+fi
 POOL_OPT="" args=()   # --pool NAME works with every command (the older positional POOL too)
 while (( $# )); do
   case $1 in
@@ -160,7 +302,7 @@ submit)
       --name) name=${2:-}; shift 2 ;;
       --exclusive) exclusive="!"; shift ;;
       --) shift; break ;;
-      -*) echo "error: unknown option $1 (see pool.sh with no arguments)"; exit 2 ;;
+      -*) echo "error: unknown option $1 (see $N submit --help)"; exit 2 ;;
       *) break ;;
     esac
   done
@@ -326,7 +468,7 @@ log)
 stop)   pool=${POOL_OPT:-${1:-main}}; touch "$POOL_DIR/$pool.stop"; echo "stop requested for pool $pool"; exit 0 ;;
 unstop) pool=${POOL_OPT:-${1:-main}}; rm -f "$POOL_DIR/$pool.stop"; echo "stop file removed for pool $pool"; exit 0 ;;
 run) ;;
-*) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2 ;;
+*) show_help >&2; exit 2 ;;
 esac
 
 # run: the runner loop, on the compute node

@@ -36,7 +36,7 @@ MIT (see `LICENSE`).
 ## Install (once per machine, as a uv tool)
 
 ```bash
-uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.0.tar.gz   # or git+https://...@v2.5.0
+uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.1.tar.gz   # or git+https://...@v2.5.0
 uv tool upgrade gpu-pool        # later: update (restart runners when they are idle to use the new pool.sh)
 gpu-pool                        # prints the full reference
 ```
@@ -47,7 +47,7 @@ is not visible on compute nodes, install it on a shared filesystem instead and p
 ```bash
 export UV_TOOL_DIR=/shared/me/uv/tools UV_TOOL_BIN_DIR=/shared/me/uv/bin UV_CACHE_DIR=/shared/me/uv/cache \
        UV_PYTHON_INSTALL_DIR=/shared/me/uv/python
-uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.0.tar.gz
+uv tool install https://github.com/Erland366/gpu-pool/archive/refs/tags/v2.5.1.tar.gz
 export PATH=/shared/me/uv/bin:$PATH     # before sbatch (it passes this environment to the job), or in the .sbatch file
 ```
 

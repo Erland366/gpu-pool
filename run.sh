@@ -37,6 +37,27 @@
 #   EXTRA_FLAGS=(...) CONTAINER_PWD (REPO: the folder the command starts in, inside the container) and a function
 #   pre_run that may change any of these and add to CLEANUP (paths removed after the run).
 set -euo pipefail
+N=${GPU_POOL_NAME:-$(basename "$0")}
+short_help() { cat <<EOF
+$N: run a command inside one of this project's container images, on one GPU.
+
+Usage: $N --gpu N --log NAME --image IMAGE -- COMMAND [ARGS...]
+
+  --gpu N          the GPU to use (in a queued job: --gpu \$HIP_VISIBLE_DEVICES)
+  --log NAME       log name; the log is logs/NAME_<UTC time>.log
+  --image IMAGE    containers/IMAGE.sif of the current project
+  --clean          refuse to run with uncommitted changes
+  --print          show the container command, run nothing
+
+It works the same on AMD and NVIDIA nodes, with a clean environment and offline Hugging Face.
+The log records the node, GPU, image hash, commit and gpu-pool version. Project settings
+(mounts, environment, --rocm, ...) are in containers/run.conf.
+
+Example: $N --gpu 0 --log smoke --image diffusers -- python scripts/train.py --steps 5
+
+Full reference: $N --help-all
+EOF
+}
 
 gpu="" log="" print=0 clean=0 IMAGE=""
 while (( $# )); do
@@ -47,7 +68,8 @@ while (( $# )); do
     --clean) clean=1; shift ;;
     --image) IMAGE=${2:-}; shift 2 ;;
     --) shift; break ;;
-    -h|--help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 0 ;;
+    -h|--help) short_help; exit 0 ;;
+    --help-all) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 0 ;;
     *) break ;;
   esac
 done
@@ -60,7 +82,7 @@ smi() {  # nvidia-smi with a time limit; a hang or a failure stops the run with 
   printf '%s\n' "$out"
 }
 if [[ -z $IMAGE && $# -ge 1 ]]; then IMAGE=$1; shift; [[ ${1:-} == -- ]] && shift; fi
-[[ $# -ge 1 && -n $gpu && -n $log && -n $IMAGE ]] || { awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2; }
+[[ $# -ge 1 && -n $gpu && -n $log && -n $IMAGE ]] || { short_help >&2; exit 2; }
 [[ $gpu =~ ^[0-9]+$ ]] || die "--gpu must be one GPU index"
 [[ $log =~ ^[A-Za-z0-9._+-]+$ ]] || die "--log NAME must be letters, digits, . _ + -"
 

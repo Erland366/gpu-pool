@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.1 (2026-12-18)
+
+- Readable help: `gpu-pool --help` (or no arguments) is a short overview of the commands with examples;
+  `gpu-pool <command> --help` / `gpu-pool help <command>` explains one command; `gpu-pool help all` is the full
+  reference. `gpu-run --help` and `gpu-build --help` are short too (`--help-all` for the full text). Each tool's help
+  uses the name it was called by (gpu-pool / pool.sh). An unknown command is an error with the overview.
+
 ## v2.5.0 (2026-12-18)
 
 - **Installable as a uv tool** (`uv tool install ...`): commands `gpu-pool`, `gpu-run`, `gpu-build`, the same tools as
